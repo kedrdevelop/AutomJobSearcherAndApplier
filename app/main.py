@@ -27,7 +27,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings.ensure_data_dirs()
 
     app.state.settings = settings
-    app.state.db = Database(settings.db_path, settings.csv_path)
+    app.state.db = Database(
+        settings.db_path,
+        settings.csv_path,
+        default_settings={
+            "scout_model": settings.scout_model,
+            "evaluator_model": settings.evaluator_model,
+            "writer_model": settings.writer_model,
+            "applier_model": settings.applier_model,
+        },
+    )
     app.state.profile_store = ProfileStore(
         profile_path=settings.profile_path,
         cv_dir=settings.cv_dir,

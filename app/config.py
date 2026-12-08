@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     auto_open_browser: bool = True
     log_level: str = "INFO"
 
+    scout_model: str = "gemini-3.5-flash-lite"
+    evaluator_model: str = "gemini-3.5-flash-lite"
+    writer_model: str = "gemini-3.8-flash"
+    applier_model: str = "gemini-3.5-flash-lite"
+
     base_dir: Path = BASE_DIR
     data_dir: Path = BASE_DIR / "data"
     cv_dir: Path = BASE_DIR / "data" / "cv"

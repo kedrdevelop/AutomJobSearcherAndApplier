@@ -61,7 +61,7 @@ async def apply_with_browser_use(
     profile: dict[str, Any],
     browser_profile_dir: Path,
     templates_dir: Path,
-    model_name: str = "gemini-2.5-flash-lite",
+    model_name: str = "gemini-3.5-flash-lite",
     api_key: str = "",
     auto_submit: bool = False,
 ) -> dict[str, Any]:

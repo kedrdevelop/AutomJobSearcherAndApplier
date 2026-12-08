@@ -151,7 +151,7 @@ async def run_apply_pipeline(
 
         ui_settings = db.get_settings()
         auto_submit = bool(ui_settings.get("auto_submit", False))
-        model_name = ui_settings.get("applier_model", "gemini-2.5-flash-lite")
+        model_name = ui_settings.get("applier_model", "gemini-3.5-flash-lite")
         api_key = settings.google_api_key or os.getenv("GOOGLE_API_KEY", "")
 
         if job_ids:

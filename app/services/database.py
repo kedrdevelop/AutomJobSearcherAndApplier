@@ -22,10 +22,10 @@ JOB_STATUSES = {
 }
 
 DEFAULT_SETTINGS: dict[str, Any] = {
-    "scout_model": "gemini-2.5-flash-lite",
-    "evaluator_model": "gemini-2.5-flash-lite",
-    "writer_model": "gemini-2.5-flash",
-    "applier_model": "gemini-2.5-flash-lite",
+    "scout_model": "gemini-3.5-flash-lite",
+    "evaluator_model": "gemini-3.5-flash-lite",
+    "writer_model": "gemini-3.8-flash",
+    "applier_model": "gemini-3.5-flash-lite",
     "search_queries": [],
     "auto_submit": False,
     "scheduler_enabled": False,
@@ -41,9 +41,15 @@ def _utc_now() -> str:
 class Database:
     """SQLite database manager with URL deduplication and CSV export."""
 
-    def __init__(self, db_path: Path, csv_path: Path | None = None) -> None:
+    def __init__(
+        self,
+        db_path: Path,
+        csv_path: Path | None = None,
+        default_settings: dict[str, Any] | None = None,
+    ) -> None:
         self.db_path = Path(db_path)
         self.csv_path = Path(csv_path) if csv_path else None
+        self._defaults = {**DEFAULT_SETTINGS, **(default_settings or {})}
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.initialize()
 
@@ -106,7 +112,7 @@ class Database:
                 );
                 """
             )
-            for key, value in DEFAULT_SETTINGS.items():
+            for key, value in self._defaults.items():
                 conn.execute(
                     "INSERT OR IGNORE INTO settings (key, value_json) VALUES (?, ?)",
                     (key, json.dumps(value)),
@@ -397,7 +403,7 @@ class Database:
     # ------------------------------------------------------------------
     def get_settings(self) -> dict[str, Any]:
         """Load all persisted UI settings merged with defaults."""
-        merged = dict(DEFAULT_SETTINGS)
+        merged = dict(self._defaults)
         with self._connect() as conn:
             rows = conn.execute("SELECT key, value_json FROM settings").fetchall()
         for row in rows:

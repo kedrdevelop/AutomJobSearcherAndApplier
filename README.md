@@ -1,91 +1,163 @@
 # AutomJobSearcher
 
-Локальный ИИ-ассистент для поиска вакансий, оценки релевантности, подготовки сопроводительных писем и полуавтоматической подачи откликов с вашего домашнего компьютера.
+A local-first AI assistant for discovering job postings, evaluating fit, drafting cover letters, and filling out application forms directly from your computer.
 
-Проект построен на **Google ADK**, локальных инструментах **`browser-use`**, **FastAPI** и лёгком веб-кабинете в стиле **Material Design 3**. Никакие персональные данные в репозитории не захардкожены — каждый пользователь заполняет профиль, загружает резюме и управляет источниками прямо через веб-интерфейс.
+Built with **Google ADK**, local **`browser-use`**, **FastAPI**, and a lightweight **Material Design 3** web cabinet. No personal data is hardcoded in the repository: every user configures their own profile, uploads their CV, and manages job sources directly through the browser UI.
 
-## Основные особенности
+## Key Features
 
-- **Единый личный кабинет (MD3 UI):** отслеживание прогресса, таблица вакансий и статусов, редактор профиля и загрузка CV (PDF).
-- **Хранение в SQLite (`data/jobs.db`):** вакансии, дедупликация по URL, источники поиска (списки карьерных страниц и сайтов) и настройки.
-- **Текстовые письма + Print-to-PDF по требованию:** сопроводительные письма хранятся как текст в БД (для быстрой вставки в формы/почту), а при необходимости файла генерируется временный PDF через HTML-шаблон и Chromium Print-to-PDF.
-- **Фоновая очистка от ИИ-следов:** все текстовые ответы агентов автоматически проходят детерминированную очистку от невидимых Unicode-символов, типографских тире и кавычек.
-- **Безопасная подача заявок (`browser-use`):** локальный профиль Chrome сохраняет сессии и по умолчанию останавливается перед финальной кнопкой отправки (`auto_submit=false`).
+- **Material Design 3 Web Cabinet (`http://127.0.0.1:8000`):** Track pipeline progress in real time, manage vacancies and statuses, edit personal details, and upload your CV PDF.
+- **SQLite Persistence (`data/jobs.db`):** Stores job sources, URL-deduplicated vacancies, fit evaluations, and auto-exports `data/applications.csv`.
+- **Plain-Text Cover Letters + On-Demand Print-to-PDF:** Cover letters are stored as clean text (ready to copy into emails or form fields) and rendered to a temporary PDF via Chromium Print-to-PDF only when a form requires a PDF attachment or when downloaded.
+- **Background AI-Trace Cleaner:** Every agent output and cover letter passes through a deterministic cleaner removing invisible Unicode characters, smart quotes, and typographic dashes.
+- **Supervised Browser Automation (`browser-use`):** Uses a visible local Chromium profile (`data/browser_profile/`) to preserve login sessions and pauses right before the final Submit button by default (`AUTO_SUBMIT=false`).
 
-## Быстрая установка и автопроверка (рекомендуется)
+---
 
-После клонирования репозитория достаточно запустить единый скрипт — он создаст `.venv`, установит все зависимости и Chromium, подготовит `.env` и `data/`, а затем проверит конфигурацию и тесты:
+## 1. Prerequisites (From Scratch)
+
+If this is a fresh computer without developer tools installed, set up **Git**, **Python 3.11+**, and a **Gemini API key** first.
+
+### Install Git
+
+- **Windows:**
+  - Option A (PowerShell):
+    ```powershell
+    winget install --id Git.Git -e --source winget
+    ```
+  - Option B: Download the installer from https://git-scm.com/downloads/win and keep the default options.
+- **macOS:**
+  ```bash
+  xcode-select --install
+  ```
+  (Or `brew install git` via Homebrew.)
+- **Linux (Ubuntu / Debian):**
+  ```bash
+  sudo apt update && sudo apt install -y git
+  ```
+
+### Install Python 3.11+
+
+- **Windows:**
+  - Option A (PowerShell):
+    ```powershell
+    winget install --id Python.Python.3.12 -e --source winget
+    ```
+  - Option B: Download Python 3.11 or 3.12 from https://www.python.org/downloads/windows/. **Important:** Check **"Add python.exe to PATH"** on the first screen of the installer.
+- **macOS:**
+  ```bash
+  brew install python@3.12
+  ```
+  (Or download the macOS installer from https://www.python.org/downloads/macos/.)
+- **Linux (Ubuntu / Debian):**
+  ```bash
+  sudo apt update && sudo apt install -y python3 python3-venv python3-pip
+  ```
+
+Restart your terminal after installing, then verify both tools work:
 
 ```bash
-git clone https://github.com/kedrdevelop/AutomJobSearcher.git
-cd AutomJobSearcher
+git --version
+python --version
+```
+
+_(On macOS/Linux, use `python3 --version` if `python` is not mapped to Python 3.)_
+
+### Get a Gemini API Key
+
+1. Open Google AI Studio: https://aistudio.google.com/apikey
+2. Sign in with your Google account and click **Create API key**.
+3. Copy the generated key (you will paste it into `.env` below).
+
+---
+
+## 2. Quick Setup & Verification (Recommended)
+
+Clone the repository and run the automated setup script. It creates `.venv`, installs all Python dependencies, installs Playwright Chromium, initializes `.env` and `data/`, and verifies the configuration and unit tests:
+
+```bash
+git clone https://github.com/kedrdevelop/AutomJobSearcherAndApplier.git
+cd AutomJobSearcherAndApplier
 python scripts/setup.py
 ```
 
-Проверить состояние окружения и конфигурации без переустановки:
+_(Use `python3 scripts/setup.py` on macOS/Linux if `python` is not available.)_
+
+Next, open the generated `.env` file and paste your Gemini API key:
+
+```env
+GOOGLE_API_KEY=your_actual_api_key_here
+```
+
+Run a quick check at any time without reinstalling:
 
 ```bash
 python scripts/setup.py --check-only
 ```
 
-После этого впишите ваш `GOOGLE_API_KEY` в `.env` и запустите кабинет:
+---
 
-```bash
-# Windows:
-.venv\Scripts\python.exe run.py
-# macOS / Linux:
-.venv/bin/python run.py
-```
+## 3. Manual Installation (Alternative)
 
-## Установка вручную (альтернативный способ)
+If you prefer installing step by step instead of using `scripts/setup.py`:
 
-1. Клонируйте репозиторий и перейдите в папку проекта:
+1. **Clone the repository:**
    ```bash
    git clone https://github.com/kedrdevelop/AutomJobSearcher.git
    cd AutomJobSearcher
    ```
-
-2. Создайте и активируйте виртуальное окружение (Python 3.11+):
+2. **Create and activate a virtual environment:**
    - **Windows (PowerShell):**
      ```powershell
      python -m venv .venv
      .venv\Scripts\Activate.ps1
      ```
+     _(If PowerShell blocks script activation, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.)_
    - **macOS / Linux:**
      ```bash
      python3 -m venv .venv
      source .venv/bin/activate
      ```
-
-3. Установите зависимости:
+3. **Install dependencies and Chromium:**
    ```bash
-   pip install -e .
-   ```
-
-4. Установите браузер Chromium для `playwright` / `browser-use`:
-   ```bash
+   pip install --upgrade pip
+   pip install -e ".[dev]"
    playwright install chromium
    ```
+4. **Create `.env`:**
+   - **Windows (PowerShell):** `Copy-Item .env.example .env`
+   - **macOS / Linux:** `cp .env.example .env`
+   - Open `.env` and set `GOOGLE_API_KEY=...`.
 
-5. Создайте файл `.env` на основе шаблона и укажите ваш Gemini API-ключ:
-   - **Windows (PowerShell):**
-     ```powershell
-     Copy-Item .env.example .env
-     ```
-   - **macOS / Linux:**
-     ```bash
-     cp .env.example .env
-     ```
-   Откройте `.env` и заполните `GOOGLE_API_KEY=...`.
+---
 
-6. Запустите приложение:
-   ```bash
-   python run.py
-   ```
-   После запуска автоматически откроется веб-кабинет по адресу `http://127.0.0.1:8000` (или откройте его вручную).
+## 4. Launch & First Run
 
-## Первый запуск в веб-кабинете
+Start the local web server (your default browser opens automatically at `http://127.0.0.1:8000`):
 
-1. Откройте вкладку **Профиль и CV**, заполните личные данные, целевые роли/локации, ограничения `do_not_invent` и загрузите своё резюме в PDF.
-2. Откройте **Настройки**, добавьте нужные сайты/источники вакансий (или импортируйте стартовые примеры) и проверьте параметры моделей.
-3. Нажмите **Запустить поиск и подготовку** на **Дашборде** и отслеживайте прогресс в реальном времени.
+- **Windows:**
+  ```powershell
+  .venv\Scripts\python.exe run.py
+  ```
+- **macOS / Linux:**
+  ```bash
+  .venv/bin/python run.py
+  ```
+
+### First-time setup inside the Web UI
+
+1. Open **Profile & CV** (`Профиль и CV`), fill in your contact details, target roles/locations, skills, and `do_not_invent` rules, then upload your CV PDF.
+2. Open **Settings** (`Настройки`) to add career page URLs (or import `examples/sources.example.json`), adjust Gemini models, and verify `auto_submit` is off while testing.
+3. Open **Dashboard** (`Дашборд`) to run job discovery, review drafted cover letters in **Jobs** (`Вакансии`), and launch `browser-use` form filling when ready.
+
+---
+
+## Running Tests
+
+```powershell
+# Windows
+.venv\Scripts\python.exe -m pytest
+
+# macOS / Linux
+.venv/bin/python -m pytest
+```

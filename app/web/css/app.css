@@ -229,6 +229,39 @@ a {
   padding: 0 12px;
 }
 
+.btn-danger {
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+}
+
+.btn-danger:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.bulk-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px 18px;
+  background: var(--md-sys-color-surface-container-high);
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: var(--md-sys-shape-corner-large);
+}
+
+.md-checkbox {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--md-sys-color-primary);
+  cursor: pointer;
+}
+
+.row-selected td {
+  background: rgba(168, 199, 250, 0.08);
+}
+
 .icon-btn {
   width: 40px;
   height: 40px;
@@ -410,6 +443,40 @@ table.md-table tr:hover td {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+/* Language segmented switch */
+.lang-switch {
+  display: inline-flex;
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: var(--md-sys-shape-corner-full);
+  overflow: hidden;
+  background: var(--md-sys-color-surface-container);
+}
+
+.lang-btn {
+  border: none;
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.lang-btn:not(:last-child) {
+  border-right: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.lang-btn:hover {
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.lang-btn.active {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
 }
 
 /* Snackbar */

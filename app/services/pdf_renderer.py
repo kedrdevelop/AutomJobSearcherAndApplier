@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
+import sys
 import tempfile
 from typing import Any, AsyncIterator
 
@@ -47,7 +49,7 @@ def render_cover_letter_html(
     )
 
 
-async def html_to_pdf_bytes(html: str) -> bytes:
+async def _html_to_pdf_bytes_impl(html: str) -> bytes:
     """Print HTML to an A4 PDF byte buffer using headless Chromium."""
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=True)
@@ -62,6 +64,15 @@ async def html_to_pdf_bytes(html: str) -> bytes:
             return pdf_bytes
         finally:
             await browser.close()
+
+
+async def html_to_pdf_bytes(html: str) -> bytes:
+    """Run Playwright Print-to-PDF inside a ProactorEventLoop when on Windows SelectorEventLoop."""
+    if sys.platform == "win32" and not isinstance(asyncio.get_running_loop(), asyncio.ProactorEventLoop):
+        return await asyncio.to_thread(
+            lambda: asyncio.run(_html_to_pdf_bytes_impl(html), loop_factory=asyncio.ProactorEventLoop)
+        )
+    return await _html_to_pdf_bytes_impl(html)
 
 
 async def render_cover_letter_pdf_bytes(

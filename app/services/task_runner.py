@@ -14,27 +14,52 @@ class TaskRunner:
     def __init__(self) -> None:
         self._lock = asyncio.Lock()
         self._current_task: asyncio.Task[Any] | None = None
+        self._shutdown_event = asyncio.Event()
+        self._seq = 0
+        self._events: list[dict[str, Any]] = []
         self._state: dict[str, Any] = {
             "running": False,
             "task_name": None,
             "message": "Idle",
             "started_at": None,
         }
-        self._subscribers: set[asyncio.Queue[str]] = set()
+        self._subscribers: set[asyncio.Queue[str | None]] = set()
+
+    def get_events(self, since_seq: int = 0) -> list[dict[str, Any]]:
+        """Return buffered pipeline events newer than `since_seq`."""
+        return [evt for evt in self._events if evt["seq"] > since_seq]
+
+    def is_shutting_down(self) -> bool:
+        """Return True if the server lifespan is shutting down."""
+        return self._shutdown_event.is_set()
+
+    def signal_shutdown(self) -> None:
+        """Notify all active SSE streams to close cleanly on shutdown."""
+        self._shutdown_event.set()
+        for queue in list(self._subscribers):
+            try:
+                queue.put_nowait(None)
+            except asyncio.QueueFull:
+                pass
 
     def get_status(self) -> dict[str, Any]:
         """Return current runner status snapshot."""
         return dict(self._state)
 
     async def publish(self, event_type: str, message: str, payload: dict[str, Any] | None = None) -> None:
-        """Broadcast a progress event to all active SSE subscribers."""
+        """Broadcast a progress event to buffered history and any active SSE subscribers."""
         self._state["message"] = message
+        self._seq += 1
         event = {
+            "seq": self._seq,
             "type": event_type,
             "message": message,
             "timestamp": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
             "payload": payload or {},
         }
+        self._events.append(event)
+        if len(self._events) > 100:
+            self._events = self._events[-100:]
         encoded = f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
         stale: list[asyncio.Queue[str]] = []
         for queue in list(self._subscribers):
@@ -45,13 +70,13 @@ class TaskRunner:
         for queue in stale:
             self._subscribers.discard(queue)
 
-    async def subscribe(self) -> asyncio.Queue[str]:
+    async def subscribe(self) -> asyncio.Queue[str | None]:
         """Register a new SSE subscriber queue."""
-        queue: asyncio.Queue[str] = asyncio.Queue(maxsize=100)
+        queue: asyncio.Queue[str | None] = asyncio.Queue(maxsize=100)
         self._subscribers.add(queue)
         return queue
 
-    def unsubscribe(self, queue: asyncio.Queue[str]) -> None:
+    def unsubscribe(self, queue: asyncio.Queue[str | None]) -> None:
         """Remove an SSE subscriber queue."""
         self._subscribers.discard(queue)
 

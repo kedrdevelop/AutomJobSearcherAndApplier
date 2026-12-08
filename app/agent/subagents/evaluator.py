@@ -15,7 +15,15 @@ from app.agent.tools.scraper import fetch_vacancy_text
 class JobEvaluation(BaseModel):
     """Structured job fit evaluation produced by EvaluatorAgent."""
 
-    fit_score: int = Field(ge=0, le=100, description="Suitability score from 0 to 100")
+    fit_score: int = Field(ge=0, le=100, description="Priority-weighted score from 0 to 100")
+    fit_reason: str = Field(
+        default="",
+        description="Concise 1-2 sentence explanation in words explaining why this vacancy ranked high or low",
+    )
+    posted_at: str = Field(
+        default="",
+        description="Freshness/publication date extracted from posting (e.g. 'today', '2 days ago', '2026-12-06', or 'unknown')",
+    )
     language: str = Field(
         default="en",
         description="Two-letter ISO language code detected from the vacancy text (e.g. 'de', 'en')",
@@ -48,7 +56,6 @@ def build_evaluator_agent(
         model=model_name,
         description="Evaluates fetched job descriptions against profile.yaml.",
         instruction=instruction,
-        output_schema=JobEvaluation,
         tools=[
             fetch_vacancy_text,
             db_tools.list_jobs_by_status,

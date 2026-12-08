@@ -35,6 +35,39 @@ class DbTools:
             notes=notes,
         )
 
+    def mark_source_checked(self, source_id: int) -> dict[str, Any] | None:
+        """Record the UTC timestamp when a career source was checked."""
+        return self.db.mark_source_checked(source_id)
+
+    def save_new_job(
+        self,
+        url: str,
+        title: str,
+        company: str = "",
+        location: str = "",
+        language: str = "",
+        description: str = "",
+        posted_at: str = "",
+        source_id: int | None = None,
+    ) -> dict[str, Any]:
+        """Deduplicate by URL and insert a single newly discovered job into SQLite."""
+        job, created = self.db.upsert_job(
+            url=url,
+            title=title,
+            company=company,
+            location=location,
+            language=language,
+            description=description,
+            posted_at=posted_at,
+            source_id=source_id,
+        )
+        return {
+            "job_id": job["id"],
+            "created": created,
+            "url": job["url"],
+            "title": job["title"],
+        }
+
     def save_new_jobs(self, jobs: list[dict[str, Any]]) -> dict[str, int]:
         """Deduplicate by URL and insert newly discovered jobs into SQLite."""
         inserted = 0
@@ -67,14 +100,16 @@ class DbTools:
         self,
         job_id: int,
         fit_score: int,
+        fit_reason: str,
         language: str,
         needs_cover_letter: bool,
         selected_cv_filename: str = "",
+        posted_at: str = "",
         dealbreakers: list[str] | None = None,
         angles: list[str] | None = None,
         min_fit_score: int = 70,
     ) -> dict[str, Any] | None:
-        """Persist vacancy language, chosen CV filename, CL requirement, and fit score."""
+        """Persist vacancy fit score, reason in words, freshness, language, chosen CV, and CL requirement."""
         if fit_score < min_fit_score:
             next_status = "skipped"
         elif not needs_cover_letter:
@@ -85,6 +120,8 @@ class DbTools:
             job_id,
             {
                 "fit_score": fit_score,
+                "fit_reason": fit_reason,
+                "posted_at": posted_at,
                 "language": language,
                 "needs_cover_letter": needs_cover_letter,
                 "selected_cv_filename": selected_cv_filename,

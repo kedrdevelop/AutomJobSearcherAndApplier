@@ -9,7 +9,7 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 
-from app.services.text_cleaner import clean_ai_text
+from app.services.text_cleaner import clean_ai_text, clean_ai_url
 
 JOB_STATUSES = {
     "new",
@@ -21,11 +21,24 @@ JOB_STATUSES = {
     "skipped",
 }
 
+DEFAULT_SEARCH_PRIORITIES: dict[str, Any] = {
+    "freshness_weight": 10,
+    "direct_company_weight": 8,
+    "role_fit_weight": 7,
+    "location_weight": 6,
+    "language_fit_weight": 5,
+    "avoid_major_aggregators": True,
+}
+
 DEFAULT_SETTINGS: dict[str, Any] = {
     "scout_model": "gemini-3.5-flash-lite",
     "evaluator_model": "gemini-3.5-flash-lite",
     "writer_model": "gemini-3.8-flash",
     "applier_model": "gemini-3.5-flash-lite",
+    "browser_mode": "chromium",
+    "search_method": "browser_ai",
+    "ai_mode_model": "4 Neon",
+    "search_priorities": dict(DEFAULT_SEARCH_PRIORITIES),
     "search_queries": [],
     "auto_submit": False,
     "scheduler_enabled": False,
@@ -86,6 +99,8 @@ class Database:
                     language TEXT DEFAULT '',
                     description TEXT DEFAULT '',
                     fit_score INTEGER,
+                    fit_reason TEXT DEFAULT '',
+                    posted_at TEXT DEFAULT '',
                     dealbreakers_json TEXT DEFAULT '[]',
                     angles_json TEXT DEFAULT '[]',
                     needs_cover_letter INTEGER NOT NULL DEFAULT 1,
@@ -126,6 +141,10 @@ class Database:
                 conn.execute(
                     "ALTER TABLE jobs ADD COLUMN selected_cv_filename TEXT DEFAULT ''"
                 )
+            if "fit_reason" not in existing_cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN fit_reason TEXT DEFAULT ''")
+            if "posted_at" not in existing_cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN posted_at TEXT DEFAULT ''")
             for key, value in self._defaults.items():
                 conn.execute(
                     "INSERT OR IGNORE INTO settings (key, value_json) VALUES (?, ?)",
@@ -161,7 +180,7 @@ class Database:
         notes: str = "",
     ) -> dict[str, Any]:
         """Insert or update a job source keyed by URL."""
-        clean_url = url.strip()
+        clean_url = clean_ai_url(url)
         if not clean_url:
             raise ValueError("Source URL cannot be empty")
         now = _utc_now()
@@ -228,6 +247,10 @@ class Database:
             cur = conn.execute("DELETE FROM sources WHERE id = ?", (source_id,))
         return cur.rowcount > 0
 
+    def mark_source_checked(self, source_id: int) -> dict[str, Any] | None:
+        """Update `last_checked_at` timestamp when a source is scanned."""
+        return self.update_source(source_id, {"last_checked_at": _utc_now()})
+
     def import_sources_from_json(self, json_path: Path) -> int:
         """Import source records from a JSON file, returning count of processed entries."""
         items = json.loads(Path(json_path).read_text(encoding="utf-8"))
@@ -254,19 +277,21 @@ class Database:
         data["angles"] = json.loads(data.pop("angles_json") or "[]")
         data["needs_cover_letter"] = bool(data.get("needs_cover_letter", 1))
         data["selected_cv_filename"] = data.get("selected_cv_filename") or ""
+        data["fit_reason"] = data.get("fit_reason") or ""
+        data["posted_at"] = data.get("posted_at") or ""
         return data
 
     def list_jobs(self, status: str | None = None) -> list[dict[str, Any]]:
-        """Return jobs ordered by most recently updated, optionally filtered by status."""
+        """Return jobs ordered by priority/fit score and recency."""
         with self._connect() as conn:
             if status:
                 rows = conn.execute(
-                    "SELECT * FROM jobs WHERE status = ? ORDER BY updated_at DESC, id DESC",
+                    "SELECT * FROM jobs WHERE status = ? ORDER BY COALESCE(fit_score, -1) DESC, updated_at DESC, id DESC",
                     (status,),
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    "SELECT * FROM jobs ORDER BY updated_at DESC, id DESC"
+                    "SELECT * FROM jobs ORDER BY COALESCE(fit_score, -1) DESC, updated_at DESC, id DESC"
                 ).fetchall()
         return [self._row_to_job(r) for r in rows]
 
@@ -284,10 +309,11 @@ class Database:
         location: str = "",
         language: str = "",
         description: str = "",
+        posted_at: str = "",
         source_id: int | None = None,
     ) -> tuple[dict[str, Any], bool]:
         """Insert a job if URL is unseen; return (job_dict, created_flag)."""
-        clean_url = url.strip()
+        clean_url = clean_ai_url(url)
         if not clean_url:
             raise ValueError("Job URL cannot be empty")
         now = _utc_now()
@@ -299,9 +325,9 @@ class Database:
             cur = conn.execute(
                 """
                 INSERT INTO jobs (
-                    url, title, company, location, language, description,
+                    url, title, company, location, language, description, posted_at,
                     status, source_id, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)
                 """,
                 (
                     clean_url,
@@ -310,6 +336,7 @@ class Database:
                     clean_ai_text(location.strip()),
                     language.strip(),
                     clean_ai_text(description.strip()),
+                    clean_ai_text(posted_at.strip()),
                     source_id,
                     now,
                     now,
@@ -319,8 +346,8 @@ class Database:
         self.export_applications_csv()
         return self._row_to_job(row), True
 
-    def update_job(self, job_id: int, fields: dict[str, Any]) -> dict[str, Any] | None:
-        """Update job attributes, automatically cleaning AI text fields."""
+    def _build_job_update_clauses(self, fields: dict[str, Any]) -> tuple[list[str], list[Any]]:
+        """Validate and sanitize update clauses shared by single and bulk job updates."""
         updates: list[str] = []
         params: list[Any] = []
 
@@ -331,6 +358,13 @@ class Database:
             updates.append("status = ?")
             params.append(status)
 
+        if "url" in fields and fields["url"] is not None:
+            clean_url = clean_ai_url(str(fields["url"]).strip())
+            if not clean_url:
+                raise ValueError("Job URL cannot be empty")
+            updates.append("url = ?")
+            params.append(clean_url)
+
         for plain_field in (
             "title",
             "company",
@@ -339,6 +373,8 @@ class Database:
             "description",
             "notes",
             "selected_cv_filename",
+            "fit_reason",
+            "posted_at",
         ):
             if plain_field in fields and fields[plain_field] is not None:
                 updates.append(f"{plain_field} = ?")
@@ -367,6 +403,11 @@ class Database:
             updates.append("angles_json = ?")
             params.append(json.dumps(cleaned_list, ensure_ascii=False))
 
+        return updates, params
+
+    def update_job(self, job_id: int, fields: dict[str, Any]) -> dict[str, Any] | None:
+        """Update job attributes, automatically cleaning AI text fields."""
+        updates, params = self._build_job_update_clauses(fields)
         if not updates:
             return self.get_job(job_id)
 
@@ -382,12 +423,49 @@ class Database:
             return self._row_to_job(row)
         return None
 
+    def bulk_update_jobs(self, job_ids: list[int], fields: dict[str, Any]) -> list[dict[str, Any]]:
+        """Update selected job IDs uniformly and refresh CSV export once."""
+        unique_ids = list(dict.fromkeys(int(jid) for jid in job_ids if int(jid) > 0))
+        if not unique_ids:
+            return []
+
+        updates, params = self._build_job_update_clauses(fields)
+        placeholders = ", ".join("?" for _ in unique_ids)
+        with self._connect() as conn:
+            if updates:
+                sql_updates = [*updates, "updated_at = ?"]
+                sql_params = [*params, _utc_now(), *unique_ids]
+                conn.execute(
+                    f"UPDATE jobs SET {', '.join(sql_updates)} WHERE id IN ({placeholders})",
+                    sql_params,
+                )
+            rows = conn.execute(
+                f"SELECT * FROM jobs WHERE id IN ({placeholders}) ORDER BY COALESCE(fit_score, -1) DESC, updated_at DESC, id DESC",
+                unique_ids,
+            ).fetchall()
+        if rows and updates:
+            self.export_applications_csv()
+        return [self._row_to_job(r) for r in rows]
+
     def delete_job(self, job_id: int) -> bool:
         """Delete a job by ID and refresh CSV export."""
         with self._connect() as conn:
             cur = conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
         deleted = cur.rowcount > 0
         if deleted:
+            self.export_applications_csv()
+        return deleted
+
+    def bulk_delete_jobs(self, job_ids: list[int]) -> int:
+        """Delete multiple jobs by ID and refresh CSV export once."""
+        unique_ids = list(dict.fromkeys(int(jid) for jid in job_ids if int(jid) > 0))
+        if not unique_ids:
+            return 0
+        placeholders = ", ".join("?" for _ in unique_ids)
+        with self._connect() as conn:
+            cur = conn.execute(f"DELETE FROM jobs WHERE id IN ({placeholders})", unique_ids)
+        deleted = int(cur.rowcount or 0)
+        if deleted > 0:
             self.export_applications_csv()
         return deleted
 
@@ -414,6 +492,8 @@ class Database:
             "id",
             "status",
             "fit_score",
+            "fit_reason",
+            "posted_at",
             "title",
             "company",
             "location",

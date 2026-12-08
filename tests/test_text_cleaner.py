@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.services.text_cleaner import clean_ai_text, clean_ai_text_with_report
+from app.services.text_cleaner import clean_ai_text, clean_ai_text_with_report, clean_ai_url
 
 
 def test_cleans_invisible_and_typographic_traces() -> None:
@@ -40,6 +40,7 @@ def test_agent_callback_cleans_text_and_tool_call_args() -> None:
         text="Draft\u00a0ready \u2014 done\u2026",
         function_call=SimpleNamespace(
             args={
+                "url": "https://www.stepstone.de/stellenangebote--Junior-Content-Manager--14002391-inline.html",
                 "cover_letter_text": "Hallo\u00a0Team \u2014 test -- ok",
                 "angles": ["Project\u200b One", "Scale \u201c2x\u201d"],
             }
@@ -48,8 +49,21 @@ def test_agent_callback_cleans_text_and_tool_call_args() -> None:
     response = SimpleNamespace(content=SimpleNamespace(parts=[part]))
     clean_agent_response_callback(None, response)
     assert part.text == "Draft ready - done..."
+    assert (
+        part.function_call.args["url"]
+        == "https://www.stepstone.de/stellenangebote--Junior-Content-Manager--14002391-inline.html"
+    )
     assert part.function_call.args["cover_letter_text"] == "Hallo Team - test - ok"
     assert part.function_call.args["angles"] == ["Project One", 'Scale "2x"']
+
+
+def test_preserves_double_hyphens_in_urls() -> None:
+    stepstone_url = (
+        "https://www.stepstone.de/stellenangebote--Junior-Content-Manager-Kampagnenmanager-m-w-d-Muenchen-yack-rocks-GmbH--14002391-inline.html"
+    )
+    assert clean_ai_url(f"\u200b{stepstone_url} ") == stepstone_url
+    prose = f"Apply at {stepstone_url} -- great team\u2026"
+    assert clean_ai_text(prose) == f"Apply at {stepstone_url} - great team..."
 
 
 def test_profile_store_multi_cv_catalog(tmp_path) -> None:

@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -43,7 +43,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         example_profile_path=settings.examples_dir / "profile.example.yaml",
     )
     app.state.task_runner = TaskRunner()
-    yield
+    try:
+        yield
+    finally:
+        app.state.task_runner.signal_shutdown()
 
 
 def create_app() -> FastAPI:
@@ -54,6 +57,13 @@ def create_app() -> FastAPI:
         version="0.1.0",
         lifespan=lifespan,
     )
+
+    @application.middleware("http")
+    async def disable_static_cache(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
     application.include_router(profile_router)
     application.include_router(jobs_router)

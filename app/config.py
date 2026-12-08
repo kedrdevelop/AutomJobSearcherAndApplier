@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     app_host: str = "127.0.0.1"
     app_port: int = 8000
     auto_open_browser: bool = True
+    app_reload: bool = True
     log_level: str = "INFO"
 
     scout_model: str = "gemini-3.5-flash-lite"

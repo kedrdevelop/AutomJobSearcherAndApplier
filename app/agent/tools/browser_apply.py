@@ -13,18 +13,40 @@ Modeled on browser-use's local `find_and_apply_to_jobs.py` workflow:
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Awaitable, Callable
 import inspect
 import os
 from pathlib import Path
 import shutil
+import sys
 import tempfile
-from typing import Any
+from typing import Any, TypeVar
 
 from app.agent.tools.browser_tools import (
     JobApplicationToolContext,
     build_browser_use_tools,
 )
 from app.services.text_cleaner import clean_ai_text
+
+_T = TypeVar("_T")
+
+
+async def run_in_proactor_loop(coro_factory: Callable[[], Awaitable[_T]]) -> _T:
+    """Execute a subprocess-using async coroutine inside a Windows ProactorEventLoop.
+
+    Uvicorn with ``reload=True`` runs ``SelectorEventLoop`` on Windows, which breaks
+    ``browser-use`` and ``playwright`` subprocess spawning. Running inside a worker
+    thread with ``ProactorEventLoop`` keeps hot-reload intact and isolates browser work.
+    """
+    if sys.platform == "win32":
+        running_loop = asyncio.get_running_loop()
+        if not isinstance(running_loop, asyncio.ProactorEventLoop):
+            def _runner() -> _T:
+                return asyncio.run(coro_factory(), loop_factory=asyncio.ProactorEventLoop)
+
+            return await asyncio.to_thread(_runner)
+    return await coro_factory()
 
 
 def _resolve_browser_use_imports() -> tuple[Any, Any, Any]:
@@ -39,20 +61,43 @@ def _resolve_browser_use_imports() -> tuple[Any, Any, Any]:
     return Agent, Browser, ChatGoogle
 
 
-def _create_local_browser(BrowserCls: Any, browser_profile_dir: Path) -> Any:
-    """Create a visible local Chromium/Chrome browser with persistent user_data_dir."""
-    profile_path = str(browser_profile_dir.resolve())
-    try:
-        return BrowserCls(headless=False, user_data_dir=profile_path)
-    except TypeError:
-        from browser_use import BrowserConfig  # type: ignore[import-not-found]
+def _create_local_browser(
+    BrowserCls: Any,
+    browser_profile_dir: Path,
+    browser_mode: str = "chromium",
+    headless: bool = False,
+    keep_alive: bool = False,
+) -> Any:
+    """Create a local browser instance compatible with browser-use 1.0+ and 0.x.
 
+    - ``browser_mode == "chrome"`` attaches to the user's running Chrome
+      (when started with remote debugging / testing mode enabled).
+    - ``browser_mode == "chromium"`` launches a visible local Playwright Chromium
+      with a dedicated persistent ``user_data_dir``.
+    """
+    profile_path = str(browser_profile_dir.resolve())
+    mode = (browser_mode or "chromium").strip().lower()
+    try:
+        if mode == "chrome":
+            return BrowserCls("chrome", keep_alive=keep_alive)
         return BrowserCls(
-            config=BrowserConfig(
-                headless=False,
-                extra_chromium_args=[f"--user-data-dir={profile_path}"],
-            )
+            "chromium",
+            headless=headless,
+            user_data_dir=profile_path,
+            keep_alive=keep_alive,
         )
+    except TypeError:
+        try:
+            return BrowserCls(headless=headless, user_data_dir=profile_path)
+        except TypeError:
+            from browser_use import BrowserConfig  # type: ignore[import-not-found]
+
+            return BrowserCls(
+                config=BrowserConfig(
+                    headless=headless,
+                    extra_chromium_args=[f"--user-data-dir={profile_path}"],
+                )
+            )
 
 
 async def apply_with_browser_use(
@@ -64,12 +109,40 @@ async def apply_with_browser_use(
     model_name: str = "gemini-3.5-flash-lite",
     api_key: str = "",
     auto_submit: bool = False,
+    browser_mode: str = "chromium",
 ) -> dict[str, Any]:
     """Open a local browser session via browser-use to fill an application form.
 
     Returns a structured status dictionary:
         {"status": "applied" | "needs_manual", "reason": str, "details": str}
     """
+    return await run_in_proactor_loop(
+        lambda: _apply_with_browser_use_impl(
+            job=job,
+            cv_path=cv_path,
+            profile=profile,
+            browser_profile_dir=browser_profile_dir,
+            templates_dir=templates_dir,
+            model_name=model_name,
+            api_key=api_key,
+            auto_submit=auto_submit,
+            browser_mode=browser_mode,
+        )
+    )
+
+
+async def _apply_with_browser_use_impl(
+    job: dict[str, Any],
+    cv_path: Path,
+    profile: dict[str, Any],
+    browser_profile_dir: Path,
+    templates_dir: Path,
+    model_name: str = "gemini-3.5-flash-lite",
+    api_key: str = "",
+    auto_submit: bool = False,
+    browser_mode: str = "chromium",
+) -> dict[str, Any]:
+    """Internal implementation executed inside a Windows ProactorEventLoop."""
     if not cv_path.is_file():
         return {
             "status": "needs_manual",
@@ -157,7 +230,13 @@ async def apply_with_browser_use(
             "and call `report_application_result(status='needs_manual', reason='captcha' or 'login_required' or 'form_error', details=...)`."
         )
 
-        browser = _create_local_browser(BrowserCls, browser_profile_dir)
+        browser = _create_local_browser(
+            BrowserCls,
+            browser_profile_dir,
+            browser_mode=browser_mode,
+            headless=False,
+            keep_alive=not auto_submit,
+        )
         llm = ChatGoogleCls(model=model_name, api_key=effective_key)
 
         init_params = inspect.signature(AgentCls.__init__).parameters
@@ -215,4 +294,6 @@ async def apply_with_browser_use(
             }
         finally:
             if should_close_browser:
-                await browser.close()
+                stop_fn = getattr(browser, "stop", None) or getattr(browser, "close", None)
+                if callable(stop_fn):
+                    await stop_fn()

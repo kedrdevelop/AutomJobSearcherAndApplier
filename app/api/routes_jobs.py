@@ -28,15 +28,33 @@ class JobUpdatePayload(BaseModel):
     """Editable job fields from the UI."""
 
     status: str | None = None
+    url: str | None = None
     title: str | None = None
     company: str | None = None
     location: str | None = None
     language: str | None = None
+    fit_reason: str | None = None
+    posted_at: str | None = None
     needs_cover_letter: bool | None = None
     selected_cv_filename: str | None = None
     cover_letter_text: str | None = None
     short_message: str | None = None
     notes: str | None = None
+
+
+class JobBulkIdsPayload(BaseModel):
+    """Payload holding one or more selected job IDs for batch actions."""
+
+    job_ids: list[int]
+
+
+class JobBulkUpdatePayload(BaseModel):
+    """Batch update fields applied to all selected job IDs."""
+
+    job_ids: list[int]
+    status: str | None = None
+    needs_cover_letter: bool | None = None
+    selected_cv_filename: str | None = None
 
 
 @router.get("")
@@ -82,6 +100,26 @@ async def export_csv(request: Request) -> FileResponse:
         media_type="text/csv",
         filename="applications.csv",
     )
+
+
+@router.post("/bulk-update")
+async def bulk_update_jobs(request: Request, payload: JobBulkUpdatePayload) -> dict[str, Any]:
+    """Batch update status or metadata across one or more selected jobs."""
+    db = request.app.state.db
+    fields = payload.model_dump(exclude={"job_ids"}, exclude_none=True)
+    try:
+        updated = db.bulk_update_jobs(payload.job_ids, fields)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"updated_count": len(updated), "jobs": updated}
+
+
+@router.post("/bulk-delete")
+async def bulk_delete_jobs(request: Request, payload: JobBulkIdsPayload) -> dict[str, Any]:
+    """Delete one or more selected jobs by ID."""
+    db = request.app.state.db
+    deleted_count = db.bulk_delete_jobs(payload.job_ids)
+    return {"deleted_count": deleted_count}
 
 
 @router.get("/{job_id}")

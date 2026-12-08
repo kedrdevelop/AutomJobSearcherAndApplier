@@ -1,4 +1,4 @@
-/** Shared REST API client and SSE subscriber for AutomJobSearcher UI. */
+/** Shared REST API client and adaptive status polling for AutomJobSearcher UI. */
 
 export async function apiRequest(url, options = {}) {
   const config = { ...options };
@@ -32,15 +32,43 @@ export function showSnackbar(message) {
   window.__snackbarTimer = setTimeout(() => el.classList.add("hidden"), 3200);
 }
 
+/**
+ * Poll `/api/pipeline/status?since_seq=...` so there are no long-lived open HTTP
+ * connections that block Uvicorn hot-reload or Ctrl+C shutdown on Windows.
+ */
 export function subscribePipelineEvents(onEvent) {
-  const source = new EventSource("/api/pipeline/events");
-  source.onmessage = (event) => {
+  let stopped = false;
+  let lastSeq = 0;
+  let timerId = null;
+
+  async function poll() {
+    if (stopped) return;
+    let nextDelay = 5000;
     try {
-      const parsed = JSON.parse(event.data);
-      onEvent(parsed);
+      const data = await apiRequest(`/api/pipeline/status?since_seq=${lastSeq}`);
+      const events = data.events || [];
+      for (const evt of events) {
+        if (typeof evt.seq === "number" && evt.seq > lastSeq) {
+          lastSeq = evt.seq;
+        }
+        onEvent(evt);
+      }
+      if (data.runner?.running) {
+        nextDelay = 1200;
+      }
     } catch {
-      // Ignore keepalive or malformed frames
+      nextDelay = 6000;
     }
+    if (!stopped) {
+      timerId = setTimeout(poll, nextDelay);
+    }
+  }
+
+  poll();
+  return {
+    close() {
+      stopped = true;
+      if (timerId) clearTimeout(timerId);
+    },
   };
-  return source;
 }

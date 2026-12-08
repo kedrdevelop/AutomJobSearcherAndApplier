@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" />
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/css/md3-tokens.css" />
-  <link rel="stylesheet" href="/static/css/app.css" />
+  <link rel="stylesheet" href="/static/css/md3-tokens.css?v=4" />
+  <link rel="stylesheet" href="/static/css/app.css?v=4" />
 </head>
 <body>
   <div class="app-shell">
@@ -41,8 +41,13 @@
           <h1 id="view-title" class="headline-medium">Дашборд</h1>
           <p id="view-subtitle" class="body-medium muted">Локальный поиск вакансий и подача откликов</p>
         </div>
-        <div class="top-bar-status">
-          <span id="runner-chip" class="status-chip status-idle">Готов к работе</span>
+        <div class="top-bar-status" style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+          <div class="lang-switch" role="group" aria-label="UI Language">
+            <button class="lang-btn" data-lang="en" type="button">ENG</button>
+            <button class="lang-btn" data-lang="uk" type="button">UA</button>
+            <button class="lang-btn" data-lang="ru" type="button">RU</button>
+          </div>
+          <span id="runner-chip" class="status-chip status-idle">Ready</span>
         </div>
       </header>
 
@@ -68,6 +73,6 @@
 
   <div id="snackbar" class="snackbar hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="/static/js/main.js"></script>
+  <script type="module" src="/static/js/main.js?v=4"></script>
 </body>
 </html>

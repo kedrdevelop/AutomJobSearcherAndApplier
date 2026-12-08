@@ -1,4 +1,5 @@
 import { subscribePipelineEvents, showSnackbar } from "./api.js";
+import { getLang, setLang, t } from "./i18n.js";
 import { renderDashboardView } from "./views/dashboard.js";
 import { renderJobsView } from "./views/jobs.js";
 import { renderProfileView } from "./views/profile.js";
@@ -6,23 +7,27 @@ import { renderSettingsView } from "./views/settings.js";
 
 const VIEWS = {
   dashboard: {
-    title: "Дашборд",
-    subtitle: "Статус пайплайна, быстрый запуск и журнал событий",
+    titleKey: "view_dashboard_title",
+    subtitleKey: "view_dashboard_subtitle",
+    navKey: "nav_dashboard",
     render: renderDashboardView,
   },
   jobs: {
-    title: "Вакансии",
-    subtitle: "Оценка релевантности, текстовые письма и подача через browser-use",
+    titleKey: "view_jobs_title",
+    subtitleKey: "view_jobs_subtitle",
+    navKey: "nav_jobs",
     render: renderJobsView,
   },
   profile: {
-    title: "Профиль и CV",
-    subtitle: "Личные данные, целевые роли, ограничения и загрузка резюме (PDF)",
+    titleKey: "view_profile_title",
+    subtitleKey: "view_profile_subtitle",
+    navKey: "nav_profile",
     render: renderProfileView,
   },
   settings: {
-    title: "Настройки",
-    subtitle: "Источники вакансий в SQLite, модели Gemini и режим автоотправки",
+    titleKey: "view_settings_title",
+    subtitleKey: "view_settings_subtitle",
+    navKey: "nav_settings",
     render: renderSettingsView,
   },
 };
@@ -30,6 +35,7 @@ const VIEWS = {
 const state = {
   currentView: "dashboard",
   logs: [],
+  runnerStatus: "idle",
 };
 
 export function appendLog(entry) {
@@ -52,6 +58,34 @@ export function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+function applyShellTranslations() {
+  const lang = getLang();
+  document.documentElement.lang = lang;
+  document.title = t("app_title");
+
+  document.querySelectorAll(".rail-item").forEach((btn) => {
+    const view = VIEWS[btn.dataset.view];
+    const lbl = btn.querySelector(".rail-label");
+    if (view && lbl) lbl.textContent = t(view.navKey);
+  });
+
+  document.querySelectorAll(".lang-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.lang === lang);
+  });
+
+  const activeView = VIEWS[state.currentView] || VIEWS.dashboard;
+  document.getElementById("view-title").textContent = t(activeView.titleKey);
+  document.getElementById("view-subtitle").textContent = t(activeView.subtitleKey);
+  document.getElementById("drawer-close-btn").title = t("close");
+
+  const chip = document.getElementById("runner-chip");
+  if (state.runnerStatus === "idle") {
+    chip.textContent = t("status_ready");
+  } else if (state.runnerStatus === "error") {
+    chip.textContent = t("status_error");
+  }
+}
+
 async function switchView(viewName) {
   const view = VIEWS[viewName] || VIEWS.dashboard;
   state.currentView = viewName;
@@ -59,15 +93,14 @@ async function switchView(viewName) {
   document.querySelectorAll(".rail-item").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.view === viewName);
   });
-  document.getElementById("view-title").textContent = view.title;
-  document.getElementById("view-subtitle").textContent = view.subtitle;
+  applyShellTranslations();
 
   const container = document.getElementById("view-container");
-  container.innerHTML = '<div class="md-card"><p class="body-medium muted">Загрузка...</p></div>';
+  container.innerHTML = `<div class="md-card"><p class="body-medium muted">${escapeHtml(t("loading"))}</p></div>`;
   try {
     await view.render(container, { state, switchView, appendLog });
   } catch (err) {
-    container.innerHTML = `<div class="md-card"><p class="body-medium">Ошибка: ${escapeHtml(err.message)}</p></div>`;
+    container.innerHTML = `<div class="md-card"><p class="body-medium">${escapeHtml(t("error_prefix"))}${escapeHtml(err.message)}</p></div>`;
     showSnackbar(err.message);
   }
 }
@@ -81,19 +114,33 @@ function setupDrawer() {
   });
 }
 
+function setupLanguageSwitch() {
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest(".lang-btn");
+    if (!btn) return;
+    setLang(btn.dataset.lang);
+    applyShellTranslations();
+    switchView(state.currentView);
+  });
+}
+
 function init() {
   document.querySelectorAll(".rail-item").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.dataset.view));
   });
   setupDrawer();
+  setupLanguageSwitch();
+  applyShellTranslations();
 
   subscribePipelineEvents((evt) => {
     const chip = document.getElementById("runner-chip");
     if (evt.type === "started" || evt.type === "progress") {
-      chip.textContent = evt.message || "Выполняется...";
+      state.runnerStatus = "running";
+      chip.textContent = evt.message || t("status_running");
       chip.className = "status-chip status-running";
     } else if (evt.type === "completed" || evt.type === "error") {
-      chip.textContent = evt.type === "completed" ? "Готов к работе" : "Ошибка задачи";
+      state.runnerStatus = evt.type === "completed" ? "idle" : "error";
+      chip.textContent = evt.type === "completed" ? t("status_ready") : t("status_error");
       chip.className = "status-chip";
       if (state.currentView === "dashboard" || state.currentView === "jobs") {
         switchView(state.currentView);
@@ -105,4 +152,8 @@ function init() {
   switchView("dashboard");
 }
 
-document.addEventListener("DOMContentLoaded", init);
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", init);
+} else {
+  init();
+}

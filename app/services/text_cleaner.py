@@ -77,11 +77,12 @@ EXPLICIT_INVISIBLE_CHARS = {
     "\ufeff",  # ZERO WIDTH NO-BREAK SPACE (BOM)
 }
 
-# Match Markdown fenced code blocks or inline code spans so prose-only rules
-# do not alter inline literals inside backticks.
-MARKDOWN_CODE_PATTERN = re.compile(
+# Match Markdown fenced code blocks, inline code spans, or http(s) URLs so prose-only
+# hyphen collapsing never mutates CLI flags or double-dash URLs (e.g. StepStone).
+MARKDOWN_CODE_OR_URL_PATTERN = re.compile(
     r"(?m)^[ \t]*(`{3,})[^\n]*(?:\r?\n[\s\S]*?^[ \t]*\1[ \t]*$|\r?\n[\s\S]*\Z)"
     r"|(`+)([^\n]*?)\2"
+    r"|https?://[^\s<>)\"']+"
 )
 HORIZONTAL_RULE_PATTERN = re.compile(r"^[ \t]*-{3,}[ \t]*$")
 PROSE_MULTI_HYPHEN_PATTERN = re.compile(r"-{2,}")
@@ -180,10 +181,10 @@ def _clean_prose_hyphens(prose_segment: str, report_counts: Counter) -> str:
 
 
 def _clean_text_mode_prose(text: str, report_counts: Counter) -> str:
-    """Apply prose hyphen cleanup outside Markdown fenced blocks and code spans."""
+    """Apply prose hyphen cleanup outside Markdown code blocks, spans, and URLs."""
     parts: list[str] = []
     cursor = 0
-    for match in MARKDOWN_CODE_PATTERN.finditer(text):
+    for match in MARKDOWN_CODE_OR_URL_PATTERN.finditer(text):
         if match.start() > cursor:
             parts.append(_clean_prose_hyphens(text[cursor:match.start()], report_counts))
         parts.append(match.group(0))
@@ -191,6 +192,17 @@ def _clean_text_mode_prose(text: str, report_counts: Counter) -> str:
     if cursor < len(text):
         parts.append(_clean_prose_hyphens(text[cursor:], report_counts))
     return "".join(parts)
+
+
+def clean_ai_url(url: str) -> str:
+    """Strip invisible/format characters from a URL without ever altering `--` or quotes."""
+    if not url:
+        return url
+    return "".join(
+        " " if ch in EXOTIC_SPACES else ch
+        for ch in url
+        if not is_invisible_or_format_char(ch)
+    ).strip()
 
 
 def clean_ai_text_with_report(text: str) -> tuple[str, Counter]:

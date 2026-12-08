@@ -1,0 +1,15 @@
+# Local planning & workspace files
+Первичный план.md
+AutomJobSearcher.code-workspace
+
+# Python & environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.env
+
+# OS files
+.DS_Store
+Thumbs.db

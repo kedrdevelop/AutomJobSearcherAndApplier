@@ -1,6 +1,8 @@
 # Local planning & workspace files
 Первичный план.md
 AutomJobSearcher.code-workspace
+*.mht
+Antigravity agent - Gemini API.md
 
 # Python & environments
 __pycache__/

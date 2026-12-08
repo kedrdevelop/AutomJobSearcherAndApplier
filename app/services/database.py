@@ -1,0 +1,446 @@
+"""SQLite persistence layer for jobs, sources, pipeline runs, and UI settings."""
+
+from __future__ import annotations
+
+import csv
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sqlite3
+from typing import Any
+
+from app.services.text_cleaner import clean_ai_text
+
+JOB_STATUSES = {
+    "new",
+    "evaluated",
+    "draft_ready",
+    "approved",
+    "applied",
+    "needs_manual",
+    "skipped",
+}
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    "scout_model": "gemini-2.5-flash-lite",
+    "evaluator_model": "gemini-2.5-flash-lite",
+    "writer_model": "gemini-2.5-flash",
+    "applier_model": "gemini-2.5-flash-lite",
+    "search_queries": [],
+    "auto_submit": False,
+    "scheduler_enabled": False,
+    "scheduler_interval_hours": 24,
+}
+
+
+def _utc_now() -> str:
+    """Return ISO-8601 UTC timestamp string."""
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+class Database:
+    """SQLite database manager with URL deduplication and CSV export."""
+
+    def __init__(self, db_path: Path, csv_path: Path | None = None) -> None:
+        self.db_path = Path(db_path)
+        self.csv_path = Path(csv_path) if csv_path else None
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.initialize()
+
+    def _connect(self) -> sqlite3.Connection:
+        """Open a SQLite connection configured with row factory and foreign keys."""
+        conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        return conn
+
+    def initialize(self) -> None:
+        """Create schema tables if they do not yet exist."""
+        with self._connect() as conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS sources (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    url TEXT NOT NULL UNIQUE,
+                    source_type TEXT NOT NULL DEFAULT 'career_page',
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    discovered_by TEXT NOT NULL DEFAULT 'user',
+                    last_checked_at TEXT,
+                    notes TEXT DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS jobs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    url TEXT NOT NULL UNIQUE,
+                    title TEXT NOT NULL,
+                    company TEXT DEFAULT '',
+                    location TEXT DEFAULT '',
+                    language TEXT DEFAULT '',
+                    description TEXT DEFAULT '',
+                    fit_score INTEGER,
+                    dealbreakers_json TEXT DEFAULT '[]',
+                    angles_json TEXT DEFAULT '[]',
+                    cover_letter_text TEXT DEFAULT '',
+                    short_message TEXT DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'new',
+                    notes TEXT DEFAULT '',
+                    source_id INTEGER REFERENCES sources(id) ON DELETE SET NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS runs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    run_type TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    summary TEXT DEFAULT '',
+                    started_at TEXT NOT NULL,
+                    finished_at TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS settings (
+                    key TEXT PRIMARY KEY,
+                    value_json TEXT NOT NULL
+                );
+                """
+            )
+            for key, value in DEFAULT_SETTINGS.items():
+                conn.execute(
+                    "INSERT OR IGNORE INTO settings (key, value_json) VALUES (?, ?)",
+                    (key, json.dumps(value)),
+                )
+
+    # ------------------------------------------------------------------
+    # Sources CRUD
+    # ------------------------------------------------------------------
+    def _row_to_source(self, row: sqlite3.Row) -> dict[str, Any]:
+        """Convert a SQLite source row to a JSON-serializable dict."""
+        data = dict(row)
+        data["enabled"] = bool(data["enabled"])
+        return data
+
+    def list_sources(self, enabled_only: bool = False) -> list[dict[str, Any]]:
+        """Return all configured job sources ordered by id."""
+        query = "SELECT * FROM sources"
+        if enabled_only:
+            query += " WHERE enabled = 1"
+        query += " ORDER BY id ASC"
+        with self._connect() as conn:
+            rows = conn.execute(query).fetchall()
+        return [self._row_to_source(r) for r in rows]
+
+    def add_source(
+        self,
+        name: str,
+        url: str,
+        source_type: str = "career_page",
+        enabled: bool = True,
+        discovered_by: str = "user",
+        notes: str = "",
+    ) -> dict[str, Any]:
+        """Insert or update a job source keyed by URL."""
+        clean_url = url.strip()
+        if not clean_url:
+            raise ValueError("Source URL cannot be empty")
+        now = _utc_now()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO sources (name, url, source_type, enabled, discovered_by, notes, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(url) DO UPDATE SET
+                    name = excluded.name,
+                    source_type = excluded.source_type,
+                    enabled = excluded.enabled,
+                    notes = CASE
+                        WHEN excluded.notes != '' THEN excluded.notes
+                        ELSE sources.notes
+                    END
+                """,
+                (
+                    name.strip() or clean_url,
+                    clean_url,
+                    source_type,
+                    1 if enabled else 0,
+                    discovered_by,
+                    notes.strip(),
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM sources WHERE url = ?", (clean_url,)).fetchone()
+        return self._row_to_source(row)
+
+    def update_source(self, source_id: int, fields: dict[str, Any]) -> dict[str, Any] | None:
+        """Update allowed fields on a source record."""
+        allowed = {"name", "url", "source_type", "enabled", "last_checked_at", "notes"}
+        updates: list[str] = []
+        params: list[Any] = []
+        for key, value in fields.items():
+            if key not in allowed:
+                continue
+            if key == "enabled":
+                value = 1 if value else 0
+            updates.append(f"{key} = ?")
+            params.append(value)
+
+        if not updates:
+            return self.get_source(source_id)
+
+        params.append(source_id)
+        with self._connect() as conn:
+            conn.execute(f"UPDATE sources SET {', '.join(updates)} WHERE id = ?", params)
+            row = conn.execute("SELECT * FROM sources WHERE id = ?", (source_id,)).fetchone()
+        return self._row_to_source(row) if row else None
+
+    def get_source(self, source_id: int) -> dict[str, Any] | None:
+        """Fetch a single source by ID."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM sources WHERE id = ?", (source_id,)).fetchone()
+        return self._row_to_source(row) if row else None
+
+    def delete_source(self, source_id: int) -> bool:
+        """Delete a source by ID and return True if a row was removed."""
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM sources WHERE id = ?", (source_id,))
+        return cur.rowcount > 0
+
+    def import_sources_from_json(self, json_path: Path) -> int:
+        """Import source records from a JSON file, returning count of processed entries."""
+        items = json.loads(Path(json_path).read_text(encoding="utf-8"))
+        count = 0
+        for item in items:
+            self.add_source(
+                name=item.get("name", item["url"]),
+                url=item["url"],
+                source_type=item.get("source_type", "career_page"),
+                enabled=bool(item.get("enabled", True)),
+                discovered_by="example_import",
+                notes=item.get("notes", ""),
+            )
+            count += 1
+        return count
+
+    # ------------------------------------------------------------------
+    # Jobs CRUD & CSV sync
+    # ------------------------------------------------------------------
+    def _row_to_job(self, row: sqlite3.Row) -> dict[str, Any]:
+        """Convert a SQLite job row to a dict with parsed JSON fields."""
+        data = dict(row)
+        data["dealbreakers"] = json.loads(data.pop("dealbreakers_json") or "[]")
+        data["angles"] = json.loads(data.pop("angles_json") or "[]")
+        return data
+
+    def list_jobs(self, status: str | None = None) -> list[dict[str, Any]]:
+        """Return jobs ordered by most recently updated, optionally filtered by status."""
+        with self._connect() as conn:
+            if status:
+                rows = conn.execute(
+                    "SELECT * FROM jobs WHERE status = ? ORDER BY updated_at DESC, id DESC",
+                    (status,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM jobs ORDER BY updated_at DESC, id DESC"
+                ).fetchall()
+        return [self._row_to_job(r) for r in rows]
+
+    def get_job(self, job_id: int) -> dict[str, Any] | None:
+        """Fetch a single job by ID."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        return self._row_to_job(row) if row else None
+
+    def upsert_job(
+        self,
+        url: str,
+        title: str,
+        company: str = "",
+        location: str = "",
+        language: str = "",
+        description: str = "",
+        source_id: int | None = None,
+    ) -> tuple[dict[str, Any], bool]:
+        """Insert a job if URL is unseen; return (job_dict, created_flag)."""
+        clean_url = url.strip()
+        if not clean_url:
+            raise ValueError("Job URL cannot be empty")
+        now = _utc_now()
+        with self._connect() as conn:
+            existing = conn.execute("SELECT * FROM jobs WHERE url = ?", (clean_url,)).fetchone()
+            if existing:
+                return self._row_to_job(existing), False
+
+            cur = conn.execute(
+                """
+                INSERT INTO jobs (
+                    url, title, company, location, language, description,
+                    status, source_id, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)
+                """,
+                (
+                    clean_url,
+                    clean_ai_text(title.strip()),
+                    clean_ai_text(company.strip()),
+                    clean_ai_text(location.strip()),
+                    language.strip(),
+                    clean_ai_text(description.strip()),
+                    source_id,
+                    now,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM jobs WHERE id = ?", (cur.lastrowid,)).fetchone()
+        self.export_applications_csv()
+        return self._row_to_job(row), True
+
+    def update_job(self, job_id: int, fields: dict[str, Any]) -> dict[str, Any] | None:
+        """Update job attributes, automatically cleaning AI text fields."""
+        updates: list[str] = []
+        params: list[Any] = []
+
+        if "status" in fields and fields["status"] is not None:
+            status = str(fields["status"]).strip()
+            if status not in JOB_STATUSES:
+                raise ValueError(f"Unsupported job status: {status}")
+            updates.append("status = ?")
+            params.append(status)
+
+        for plain_field in ("title", "company", "location", "language", "description", "notes"):
+            if plain_field in fields and fields[plain_field] is not None:
+                updates.append(f"{plain_field} = ?")
+                params.append(clean_ai_text(str(fields[plain_field])))
+
+        for ai_text_field in ("cover_letter_text", "short_message"):
+            if ai_text_field in fields and fields[ai_text_field] is not None:
+                updates.append(f"{ai_text_field} = ?")
+                params.append(clean_ai_text(str(fields[ai_text_field])))
+
+        if "fit_score" in fields:
+            updates.append("fit_score = ?")
+            params.append(fields["fit_score"])
+
+        if "dealbreakers" in fields and fields["dealbreakers"] is not None:
+            cleaned_list = [clean_ai_text(str(x)) for x in fields["dealbreakers"]]
+            updates.append("dealbreakers_json = ?")
+            params.append(json.dumps(cleaned_list, ensure_ascii=False))
+
+        if "angles" in fields and fields["angles"] is not None:
+            cleaned_list = [clean_ai_text(str(x)) for x in fields["angles"]]
+            updates.append("angles_json = ?")
+            params.append(json.dumps(cleaned_list, ensure_ascii=False))
+
+        if not updates:
+            return self.get_job(job_id)
+
+        updates.append("updated_at = ?")
+        params.append(_utc_now())
+        params.append(job_id)
+
+        with self._connect() as conn:
+            conn.execute(f"UPDATE jobs SET {', '.join(updates)} WHERE id = ?", params)
+            row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        if row:
+            self.export_applications_csv()
+            return self._row_to_job(row)
+        return None
+
+    def delete_job(self, job_id: int) -> bool:
+        """Delete a job by ID and refresh CSV export."""
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+        deleted = cur.rowcount > 0
+        if deleted:
+            self.export_applications_csv()
+        return deleted
+
+    def get_status_counts(self) -> dict[str, int]:
+        """Return counts of jobs grouped by status."""
+        counts = {status: 0 for status in sorted(JOB_STATUSES)}
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT status, COUNT(*) AS cnt FROM jobs GROUP BY status"
+            ).fetchall()
+        for row in rows:
+            counts[row["status"]] = row["cnt"]
+        counts["total"] = sum(counts.values())
+        return counts
+
+    def export_applications_csv(self, target_path: Path | None = None) -> Path | None:
+        """Export jobs table to applications.csv for spreadsheet viewing."""
+        out_path = Path(target_path) if target_path else self.csv_path
+        if not out_path:
+            return None
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        jobs = self.list_jobs()
+        fieldnames = [
+            "id",
+            "status",
+            "fit_score",
+            "title",
+            "company",
+            "location",
+            "language",
+            "url",
+            "updated_at",
+        ]
+        with out_path.open("w", newline="", encoding="utf-8-sig") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fieldnames)
+            writer.writeheader()
+            for job in jobs:
+                writer.writerow({key: job.get(key, "") for key in fieldnames})
+        return out_path
+
+    # ------------------------------------------------------------------
+    # Settings & Runs
+    # ------------------------------------------------------------------
+    def get_settings(self) -> dict[str, Any]:
+        """Load all persisted UI settings merged with defaults."""
+        merged = dict(DEFAULT_SETTINGS)
+        with self._connect() as conn:
+            rows = conn.execute("SELECT key, value_json FROM settings").fetchall()
+        for row in rows:
+            merged[row["key"]] = json.loads(row["value_json"])
+        return merged
+
+    def update_settings(self, updates: dict[str, Any]) -> dict[str, Any]:
+        """Persist updated settings keys."""
+        with self._connect() as conn:
+            for key, value in updates.items():
+                if key not in DEFAULT_SETTINGS:
+                    continue
+                conn.execute(
+                    """
+                    INSERT INTO settings (key, value_json) VALUES (?, ?)
+                    ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json
+                    """,
+                    (key, json.dumps(value, ensure_ascii=False)),
+                )
+        return self.get_settings()
+
+    def create_run(self, run_type: str, status: str = "running", summary: str = "") -> int:
+        """Record the start of a pipeline run and return its ID."""
+        with self._connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO runs (run_type, status, summary, started_at) VALUES (?, ?, ?, ?)",
+                (run_type, status, summary, _utc_now()),
+            )
+            return int(cur.lastrowid)
+
+    def finish_run(self, run_id: int, status: str, summary: str = "") -> None:
+        """Mark a pipeline run as completed or failed."""
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE runs SET status = ?, summary = ?, finished_at = ? WHERE id = ?",
+                (status, summary, _utc_now(), run_id),
+            )
+
+    def list_runs(self, limit: int = 10) -> list[dict[str, Any]]:
+        """Return recent pipeline runs."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM runs ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(r) for r in rows]

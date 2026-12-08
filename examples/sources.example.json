@@ -1,0 +1,16 @@
+[
+  {
+    "name": "Example Company Careers",
+    "url": "https://example.com/careers",
+    "source_type": "career_page",
+    "enabled": true,
+    "notes": "Replace with real company career pages or ATS boards."
+  },
+  {
+    "name": "Example ATS Board",
+    "url": "https://jobs.example.org/",
+    "source_type": "job_board",
+    "enabled": false,
+    "notes": "Toggle enabled=true in Settings when configured."
+  }
+]

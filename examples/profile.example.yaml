@@ -1,0 +1,46 @@
+personal:
+  full_name: ""
+  email: ""
+  phone: ""
+  location: ""
+  linkedin: ""
+  portfolio: ""
+
+targeting:
+  roles:
+    - "Product Designer"
+    - "Content Manager"
+  locations:
+    - "Remote"
+  work_modes:
+    - "remote"
+    - "hybrid"
+  languages:
+    - "en"
+  min_fit_score: 70
+
+summary: ""
+
+experience:
+  - role: "Example Role"
+    company: "Example Company"
+    period: "2022 - Present"
+    highlights:
+      - "Describe measurable outcomes and key responsibilities."
+
+projects:
+  - name: "Portfolio Project"
+    description: "Short summary of a project you want highlighted."
+    url: ""
+
+skills:
+  - "Communication"
+  - "Project Management"
+
+do_not_invent:
+  - "Never fabricate employers, job titles, dates, degrees, or certifications."
+  - "Never claim tools, languages, or metrics not listed in this profile."
+
+documents:
+  accent_color: "#B55239"
+  default_language: "en"

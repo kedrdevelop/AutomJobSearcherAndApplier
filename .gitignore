@@ -13,3 +13,11 @@ venv/
 # OS files
 .DS_Store
 Thumbs.db
+
+# User local data (profile, CV, SQLite DB, browser profile, temp PDFs, CSV) & build artifacts
+data/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/

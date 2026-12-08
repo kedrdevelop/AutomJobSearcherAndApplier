@@ -1,0 +1,42 @@
+:root {
+  /* Material Design 3 Tonal Palette (Terracotta Seed #B55239) */
+  --md-sys-color-primary: #9c422c;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #ffdad1;
+  --md-sys-color-on-primary-container: #3c0800;
+
+  --md-sys-color-secondary: #77574f;
+  --md-sys-color-on-secondary: #ffffff;
+  --md-sys-color-secondary-container: #ffdad1;
+  --md-sys-color-on-secondary-container: #2c1510;
+
+  --md-sys-color-tertiary: #6d5d2e;
+  --md-sys-color-tertiary-container: #f8e1a6;
+  --md-sys-color-on-tertiary-container: #241a00;
+
+  --md-sys-color-error: #ba1a1a;
+  --md-sys-color-error-container: #ffdad6;
+  --md-sys-color-on-error-container: #410002;
+
+  --md-sys-color-surface: #fff8f6;
+  --md-sys-color-surface-dim: #e8d6d2;
+  --md-sys-color-surface-container-lowest: #ffffff;
+  --md-sys-color-surface-container-low: #fff0ec;
+  --md-sys-color-surface-container: #fceae5;
+  --md-sys-color-surface-container-high: #f6e4df;
+  --md-sys-color-surface-container-highest: #f0deda;
+
+  --md-sys-color-on-surface: #231917;
+  --md-sys-color-on-surface-variant: #53433f;
+  --md-sys-color-outline: #85736e;
+  --md-sys-color-outline-variant: #d8c2bc;
+
+  --md-sys-shape-corner-small: 8px;
+  --md-sys-shape-corner-medium: 12px;
+  --md-sys-shape-corner-large: 16px;
+  --md-sys-shape-corner-extra-large: 24px;
+  --md-sys-shape-corner-full: 9999px;
+
+  --md-sys-elevation-1: 0 1px 2px rgba(35, 25, 23, 0.08), 0 1px 3px 1px rgba(35, 25, 23, 0.05);
+  --md-sys-elevation-3: 0 4px 12px rgba(35, 25, 23, 0.12), 0 1px 4px rgba(35, 25, 23, 0.08);
+}

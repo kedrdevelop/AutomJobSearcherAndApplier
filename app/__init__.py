@@ -1,0 +1,1 @@
+"""AutomJobSearcher application package."""

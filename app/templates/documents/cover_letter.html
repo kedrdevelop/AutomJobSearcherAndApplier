@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="{{ language | default('en') }}">
+<head>
+  <meta charset="UTF-8" />
+  <title>Cover Letter - {{ company | default('') }}</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 18mm 20mm 18mm 20mm;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 10.5pt;
+      line-height: 1.55;
+      color: #1f1f1f;
+      background: #ffffff;
+    }
+
+    .header {
+      border-bottom: 2px solid {{ accent_color | default('#B55239') }};
+      padding-bottom: 12px;
+      margin-bottom: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+    }
+
+    .sender-name {
+      font-size: 18pt;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #141414;
+      margin: 0 0 4px 0;
+    }
+
+    .sender-location {
+      font-size: 9.5pt;
+      color: #5a5a5a;
+      margin: 0;
+    }
+
+    .contact-list {
+      text-align: right;
+      font-size: 9pt;
+      color: #444444;
+      line-height: 1.45;
+    }
+
+    .meta-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 18px;
+      font-size: 9.5pt;
+      color: #555555;
+    }
+
+    .recipient {
+      font-weight: 600;
+      color: #222222;
+    }
+
+    .subject {
+      font-size: 11.5pt;
+      font-weight: 700;
+      color: {{ accent_color | default('#B55239') }};
+      margin: 0 0 16px 0;
+    }
+
+    .letter-body p {
+      margin: 0 0 11px 0;
+      text-align: left;
+      white-space: pre-line;
+    }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div>
+      <h1 class="sender-name">{{ full_name }}</h1>
+      {% if location %}
+      <p class="sender-location">{{ location }}</p>
+      {% endif %}
+    </div>
+    <div class="contact-list">
+      {% if email %}<div>{{ email }}</div>{% endif %}
+      {% if phone %}<div>{{ phone }}</div>{% endif %}
+      {% if linkedin %}<div>{{ linkedin }}</div>{% endif %}
+      {% if portfolio %}<div>{{ portfolio }}</div>{% endif %}
+    </div>
+  </header>
+
+  <div class="meta-row">
+    <div class="recipient">
+      {% if company %}{{ company }}{% endif %}
+    </div>
+    <div>{{ date_str }}</div>
+  </div>
+
+  {% if role_title %}
+  <h2 class="subject">{{ role_title }}</h2>
+  {% endif %}
+
+  <main class="letter-body">
+    {% for paragraph in paragraphs %}
+    <p>{{ paragraph }}</p>
+    {% endfor %}
+  </main>
+</body>
+</html>

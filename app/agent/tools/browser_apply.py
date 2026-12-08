@@ -1,21 +1,58 @@
 """Isolated local browser-use tool for filling job application forms.
 
 Modeled on browser-use's local `find_and_apply_to_jobs.py` workflow:
-- Runs strictly locally using a persistent Chrome/Chromium user_data_dir.
-- Keeps DOM steps isolated from the main Google ADK conversation context.
-- Prefers plain-text cover letters for form textareas/emails, generating a
-  temporary PDF via Print-to-PDF only if a file upload is required.
-- Pauses before clicking the final Submit button when `auto_submit=False`.
+- Runs strictly locally in a visible Chrome/Chromium window with a persistent
+  `user_data_dir` so existing sessions and cookies are reused.
+- Registers dedicated local actions (`get_candidate_profile`,
+  `get_cover_letter_text`, `prepare_cover_letter_pdf`,
+  `report_application_result`) via `browser_tools.py`.
+- Supports both `browser-use` 1.x (`Tools`, `workspace`) and 0.x
+  (`Controller`, `available_file_paths`).
+- Keeps the browser window open before final submission when `auto_submit=False`.
 """
 
 from __future__ import annotations
 
+import inspect
 import os
 from pathlib import Path
+import shutil
+import tempfile
 from typing import Any
 
-from app.agent.tools.pdf_gen import create_temp_cover_letter_pdf
+from app.agent.tools.browser_tools import (
+    JobApplicationToolContext,
+    build_browser_use_tools,
+)
 from app.services.text_cleaner import clean_ai_text
+
+
+def _resolve_browser_use_imports() -> tuple[Any, Any, Any]:
+    """Import Agent, Browser, and ChatGoogle across browser-use 0.x/1.x layouts."""
+    from browser_use import Agent, Browser  # type: ignore[import-not-found]
+
+    try:
+        from browser_use import ChatGoogle  # type: ignore[import-not-found]
+    except ImportError:
+        from browser_use.llm import ChatGoogle  # type: ignore[import-not-found]
+
+    return Agent, Browser, ChatGoogle
+
+
+def _create_local_browser(BrowserCls: Any, browser_profile_dir: Path) -> Any:
+    """Create a visible local Chromium/Chrome browser with persistent user_data_dir."""
+    profile_path = str(browser_profile_dir.resolve())
+    try:
+        return BrowserCls(headless=False, user_data_dir=profile_path)
+    except TypeError:
+        from browser_use import BrowserConfig  # type: ignore[import-not-found]
+
+        return BrowserCls(
+            config=BrowserConfig(
+                headless=False,
+                extra_chromium_args=[f"--user-data-dir={profile_path}"],
+            )
+        )
 
 
 async def apply_with_browser_use(
@@ -56,12 +93,8 @@ async def apply_with_browser_use(
             "details": "GOOGLE_API_KEY is not configured.",
         }
 
-    cover_letter_text = clean_ai_text(job.get("cover_letter_text") or "")
-    short_message = clean_ai_text(job.get("short_message") or "")
-    personal = profile.get("personal", {})
-
     try:
-        from browser_use import Agent, Browser, ChatGoogle
+        AgentCls, BrowserCls, ChatGoogleCls = _resolve_browser_use_imports()
     except ImportError as exc:
         return {
             "status": "needs_manual",
@@ -70,67 +103,106 @@ async def apply_with_browser_use(
         }
 
     browser_profile_dir.mkdir(parents=True, exist_ok=True)
+    personal = profile.get("personal", {})
     submit_instruction = (
-        "Click the final Submit / Absenden button only after verifying all required fields."
+        "After verifying every required field, click the final Submit / Absenden button, "
+        "confirm submission, and call `report_application_result(status='applied', reason='submitted', details=...)`."
         if auto_submit
-        else "STOP right before clicking the final Submit / Absenden button so the user can review and submit manually."
+        else "STOP right before clicking the final Submit / Absenden button. Do NOT submit. "
+        "Call `report_application_result(status='ready_for_review', reason='awaiting_user_submit', details=...)`."
     )
 
-    async with create_temp_cover_letter_pdf(templates_dir, profile, job) as temp_cover_pdf:
-        available_paths = [str(cv_path.resolve())]
-        if cover_letter_text:
-            available_paths.append(str(temp_cover_pdf.resolve()))
+    with tempfile.TemporaryDirectory(prefix="automjob_ws_") as tmp_dir:
+        workspace_dir = Path(tmp_dir)
+        staged_cv = workspace_dir / cv_path.name
+        shutil.copyfile(cv_path, staged_cv)
+
+        context = JobApplicationToolContext(
+            job=job,
+            profile=profile,
+            cv_workspace_path=staged_cv,
+            workspace_dir=workspace_dir,
+            templates_dir=templates_dir,
+            auto_submit=auto_submit,
+        )
+        registry = build_browser_use_tools(context)
 
         task = (
             f"1. Navigate to {url}.\n"
-            "2. Dismiss cookie banners if present and open the application form.\n"
-            "3. Fill personal details strictly from this profile data (do not invent anything):\n"
-            f"   - Full name: {personal.get('full_name', '')}\n"
-            f"   - Email: {personal.get('email', '')}\n"
-            f"   - Phone: {personal.get('phone', '')}\n"
-            f"   - Location: {personal.get('location', '')}\n"
-            f"   - LinkedIn: {personal.get('linkedin', '')}\n"
-            f"   - Portfolio: {personal.get('portfolio', '')}\n"
-            f"4. Upload CV PDF from: {cv_path.resolve()}\n"
-            "5. If there is a message/cover-letter text box, paste the cleaned text below.\n"
-            f"   Short message: {short_message}\n"
-            f"   Full cover letter text: {cover_letter_text}\n"
-            f"   If the form explicitly requires a cover letter PDF file upload, upload: {temp_cover_pdf.resolve()}\n"
+            "2. Dismiss cookie banners if present and open the job application form.\n"
+            "3. Call `get_candidate_profile()` if you need full details or `do_not_invent` rules "
+            "to answer screening questions truthfully.\n"
+            "   Key details:\n"
+            f"   - Full name: {clean_ai_text(str(personal.get('full_name', '')))}\n"
+            f"   - Email: {clean_ai_text(str(personal.get('email', '')))}\n"
+            f"   - Phone: {clean_ai_text(str(personal.get('phone', '')))}\n"
+            f"   - Location: {clean_ai_text(str(personal.get('location', '')))}\n"
+            f"4. Upload the CV PDF file `{staged_cv.name}` (path: `{staged_cv}`) into the CV/Resume upload field.\n"
+            "5. Call `get_cover_letter_text()` to obtain the cleaned `short_message` and `cover_letter_text`:\n"
+            "   - Paste them into any message / cover-letter text box.\n"
+            "   - ONLY if the form explicitly requires a separate Cover Letter PDF file upload, "
+            "call `prepare_cover_letter_pdf()` first and upload the returned `Cover_Letter.pdf` path.\n"
             f"6. {submit_instruction}\n"
-            "7. If you encounter a CAPTCHA, login wall, or broken required field, stop immediately and explain why."
+            "7. If a CAPTCHA, login wall, or broken required field blocks progress, STOP immediately "
+            "and call `report_application_result(status='needs_manual', reason='captcha' or 'login_required' or 'form_error', details=...)`."
         )
 
-        browser = Browser(
-            headless=False,
-            user_data_dir=str(browser_profile_dir.resolve()),
-        )
-        llm = ChatGoogle(model=model_name, api_key=effective_key)
-        agent = Agent(
-            task=task,
-            llm=llm,
-            browser=browser,
-            available_file_paths=available_paths,
-        )
+        browser = _create_local_browser(BrowserCls, browser_profile_dir)
+        llm = ChatGoogleCls(model=model_name, api_key=effective_key)
+
+        init_params = inspect.signature(AgentCls.__init__).parameters
+        agent_kwargs: dict[str, Any] = {
+            "task": task,
+            "llm": llm,
+            "browser": browser,
+        }
+        if "tools" in init_params:
+            agent_kwargs["tools"] = registry
+        elif "controller" in init_params:
+            agent_kwargs["controller"] = registry
+
+        if "workspace" in init_params:
+            agent_kwargs["workspace"] = workspace_dir
+        elif "available_file_paths" in init_params:
+            agent_kwargs["available_file_paths"] = [
+                str(staged_cv),
+                str(workspace_dir / "Cover_Letter.pdf"),
+            ]
+
+        agent = AgentCls(**agent_kwargs)
+        should_close_browser = True
 
         try:
             history = await agent.run(max_steps=25)
-            final_text = clean_ai_text(str(history.final_result() or ""))
-            if any(token in final_text.lower() for token in ("captcha", "login", "blocked", "error")):
-                return {
-                    "status": "needs_manual",
-                    "reason": "manual_intervention_required",
-                    "details": final_text,
-                }
-            return {
-                "status": "applied" if auto_submit else "needs_manual",
-                "reason": "submitted" if auto_submit else "awaiting_user_submit",
-                "details": final_text or "Form prepared in local browser.",
-            }
+            if context.result is not None:
+                result = context.result
+            else:
+                final_text = clean_ai_text(str(history.final_result() or ""))
+                lowered = final_text.lower()
+                if any(token in lowered for token in ("captcha", "login", "blocked", "error")):
+                    result = {
+                        "status": "needs_manual",
+                        "reason": "manual_intervention_required",
+                        "details": final_text,
+                    }
+                else:
+                    result = {
+                        "status": "applied" if auto_submit else "needs_manual",
+                        "reason": "submitted" if auto_submit else "awaiting_user_submit",
+                        "details": final_text or "Form prepared in local browser.",
+                    }
+
+            if not auto_submit and result.get("reason") == "awaiting_user_submit":
+                # Keep the visible browser window open so the user can review and click Submit.
+                should_close_browser = False
+
+            return result
         except Exception as exc:  # noqa: BLE001
             return {
                 "status": "needs_manual",
                 "reason": "browser_error",
-                "details": str(exc),
+                "details": clean_ai_text(str(exc)),
             }
         finally:
-            await browser.close()
+            if should_close_browser:
+                await browser.close()

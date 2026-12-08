@@ -78,7 +78,7 @@ export async function renderProfileView(container) {
       <div class="md-card">
         <h2 class="title-medium">Резюме (CV PDF)</h2>
         <p class="body-medium muted" style="margin-bottom: 16px;">
-          Загрузите актуальный PDF-файл резюме. Он хранится локально в папке <code>data/cv/</code> и прикрепляется к формам при подаче.
+          Загрузите одно или несколько готовых PDF-резюме (например, под разные роли или языки). Агент не переписывает резюме, а автоматически выбирает наиболее подходящий файл под каждую вакансию.
         </p>
 
         <form id="cv-upload-form" class="btn-row" style="margin-bottom: 20px;">
@@ -95,14 +95,38 @@ export async function renderProfileView(container) {
               ? cvs
                   .map(
                     (cv, idx) => `
-                      <div class="md-card-tonal" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                        <div>
-                          <div style="font-weight:500;">${escapeHtml(cv.filename)} ${idx === 0 ? '<span class="status-chip status-approved">Активное</span>' : ""}</div>
-                          <div class="body-medium muted">${Math.round(cv.size_bytes / 1024)} KB</div>
+                      <div class="md-card-tonal" style="margin-bottom:12px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                          <div>
+                            <div style="font-weight:500;">${escapeHtml(cv.filename)} ${idx === 0 ? '<span class="status-chip status-approved">По умолчанию</span>' : ""}</div>
+                            <div class="body-medium muted">${Math.round(cv.size_bytes / 1024)} KB</div>
+                          </div>
+                          <button class="icon-btn btn-delete-cv" data-name="${escapeHtml(cv.filename)}" type="button" title="Удалить">
+                            <span class="material-symbols-outlined">delete</span>
+                          </button>
                         </div>
-                        <button class="icon-btn btn-delete-cv" data-name="${escapeHtml(cv.filename)}" type="button" title="Удалить">
-                          <span class="material-symbols-outlined">delete</span>
-                        </button>
+                        <form class="cv-meta-form form-grid" data-name="${escapeHtml(cv.filename)}">
+                          <div class="field">
+                            <label>Метка / Название</label>
+                            <input name="label" value="${escapeHtml(cv.label || "")}" placeholder="Design DE" />
+                          </div>
+                          <div class="field">
+                            <label>Язык CV</label>
+                            <select name="language">
+                              <option value="any" ${cv.language === "any" ? "selected" : ""}>Любой</option>
+                              <option value="de" ${cv.language === "de" ? "selected" : ""}>DE (Немецкий)</option>
+                              <option value="en" ${cv.language === "en" ? "selected" : ""}>EN (Английский)</option>
+                              <option value="ru" ${cv.language === "ru" ? "selected" : ""}>RU (Русский)</option>
+                            </select>
+                          </div>
+                          <div class="field" style="grid-column: 1 / -1;">
+                            <label>Целевые роли для этого CV (через запятую)</label>
+                            <input name="target_roles" value="${escapeHtml((cv.target_roles || []).join(", "))}" placeholder="Content Creator, Social Media Manager" />
+                          </div>
+                          <div class="btn-row">
+                            <button class="btn btn-outlined" type="submit">Сохранить теги CV</button>
+                          </div>
+                        </form>
                       </div>
                     `
                   )
@@ -168,6 +192,30 @@ export async function renderProfileView(container) {
     } catch (err) {
       showSnackbar(err.message);
     }
+  });
+
+  container.querySelectorAll(".cv-meta-form").forEach((form) => {
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const roles = String(fd.get("target_roles") || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      try {
+        await apiRequest(`/api/profile/cv/${encodeURIComponent(form.dataset.name)}`, {
+          method: "PATCH",
+          body: {
+            label: String(fd.get("label") || "").trim(),
+            language: String(fd.get("language") || "any"),
+            target_roles: roles,
+          },
+        });
+        showSnackbar("Метаданные CV обновлены");
+      } catch (err) {
+        showSnackbar(err.message);
+      }
+    });
   });
 
   container.querySelectorAll(".btn-delete-cv").forEach((btn) => {

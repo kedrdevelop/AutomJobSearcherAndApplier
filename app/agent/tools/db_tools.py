@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.services.database import Database
+from app.services.text_cleaner import clean_ai_text
 
 
 class DbTools:
@@ -57,6 +58,57 @@ class DbTools:
             else:
                 skipped_duplicates += 1
         return {"inserted": inserted, "skipped_duplicates": skipped_duplicates}
+
+    def list_jobs_by_status(self, status: str) -> list[dict[str, Any]]:
+        """List jobs in a specific workflow status (`new`, `evaluated`, `draft_ready`, etc.)."""
+        return self.db.list_jobs(status=status)
+
+    def update_job_evaluation(
+        self,
+        job_id: int,
+        fit_score: int,
+        language: str,
+        needs_cover_letter: bool,
+        selected_cv_filename: str = "",
+        dealbreakers: list[str] | None = None,
+        angles: list[str] | None = None,
+        min_fit_score: int = 70,
+    ) -> dict[str, Any] | None:
+        """Persist vacancy language, chosen CV filename, CL requirement, and fit score."""
+        if fit_score < min_fit_score:
+            next_status = "skipped"
+        elif not needs_cover_letter:
+            next_status = "draft_ready"
+        else:
+            next_status = "evaluated"
+        return self.db.update_job(
+            job_id,
+            {
+                "fit_score": fit_score,
+                "language": language,
+                "needs_cover_letter": needs_cover_letter,
+                "selected_cv_filename": selected_cv_filename,
+                "dealbreakers": dealbreakers or [],
+                "angles": angles or [],
+                "status": next_status,
+            },
+        )
+
+    def save_job_draft(
+        self,
+        job_id: int,
+        cover_letter_text: str = "",
+        short_message: str = "",
+    ) -> dict[str, Any] | None:
+        """Clean and persist plain-text cover letter (CL) and short message in SQLite."""
+        return self.db.update_job(
+            job_id,
+            {
+                "cover_letter_text": clean_ai_text(cover_letter_text),
+                "short_message": clean_ai_text(short_message),
+                "status": "draft_ready",
+            },
+        )
 
     def update_job_status(self, job_id: int, status: str, notes: str = "") -> dict[str, Any] | None:
         """Update a job's status and optional notes."""

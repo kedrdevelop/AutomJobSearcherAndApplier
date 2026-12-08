@@ -127,6 +127,19 @@ async def apply_with_browser_use(
         )
         registry = build_browser_use_tools(context)
 
+        needs_cl = bool(job.get("needs_cover_letter", True)) and bool(
+            clean_ai_text(str(job.get("cover_letter_text") or "")).strip()
+        )
+        cl_step = (
+            "5. Call `get_cover_letter_text()` to obtain the cleaned `short_message` and `cover_letter_text`:\n"
+            "   - Paste them into any message / cover-letter text box.\n"
+            "   - ONLY if the form explicitly requires a separate Cover Letter PDF file upload, "
+            "call `prepare_cover_letter_pdf()` first and upload the returned `Cover_Letter.pdf` path.\n"
+            if needs_cl
+            else "5. No Cover Letter (CL) is needed for this job. Leave optional cover-letter upload fields empty "
+            "(if a short message field is required, call `get_cover_letter_text()` for `short_message`).\n"
+        )
+
         task = (
             f"1. Navigate to {url}.\n"
             "2. Dismiss cookie banners if present and open the job application form.\n"
@@ -137,11 +150,8 @@ async def apply_with_browser_use(
             f"   - Email: {clean_ai_text(str(personal.get('email', '')))}\n"
             f"   - Phone: {clean_ai_text(str(personal.get('phone', '')))}\n"
             f"   - Location: {clean_ai_text(str(personal.get('location', '')))}\n"
-            f"4. Upload the CV PDF file `{staged_cv.name}` (path: `{staged_cv}`) into the CV/Resume upload field.\n"
-            "5. Call `get_cover_letter_text()` to obtain the cleaned `short_message` and `cover_letter_text`:\n"
-            "   - Paste them into any message / cover-letter text box.\n"
-            "   - ONLY if the form explicitly requires a separate Cover Letter PDF file upload, "
-            "call `prepare_cover_letter_pdf()` first and upload the returned `Cover_Letter.pdf` path.\n"
+            f"4. Upload the selected CV PDF file `{staged_cv.name}` (path: `{staged_cv}`) into the CV/Resume upload field.\n"
+            f"{cl_step}"
             f"6. {submit_instruction}\n"
             "7. If a CAPTCHA, login wall, or broken required field blocks progress, STOP immediately "
             "and call `report_application_result(status='needs_manual', reason='captcha' or 'login_required' or 'form_error', details=...)`."

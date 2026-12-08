@@ -29,3 +29,47 @@ def test_leaves_clean_text_untouched() -> None:
     cleaned, counts = clean_ai_text_with_report(raw)
     assert cleaned == raw
     assert len(counts) == 0
+
+
+def test_agent_callback_cleans_text_and_tool_call_args() -> None:
+    from types import SimpleNamespace
+
+    from app.agent.pipeline import clean_agent_response_callback
+
+    part = SimpleNamespace(
+        text="Draft\u00a0ready \u2014 done\u2026",
+        function_call=SimpleNamespace(
+            args={
+                "cover_letter_text": "Hallo\u00a0Team \u2014 test -- ok",
+                "angles": ["Project\u200b One", "Scale \u201c2x\u201d"],
+            }
+        ),
+    )
+    response = SimpleNamespace(content=SimpleNamespace(parts=[part]))
+    clean_agent_response_callback(None, response)
+    assert part.text == "Draft ready - done..."
+    assert part.function_call.args["cover_letter_text"] == "Hallo Team - test - ok"
+    assert part.function_call.args["angles"] == ["Project One", 'Scale "2x"']
+
+
+def test_profile_store_multi_cv_catalog(tmp_path) -> None:
+    from app.services.profile_store import ProfileStore
+
+    store = ProfileStore(
+        profile_path=tmp_path / "profile.yaml",
+        cv_dir=tmp_path / "cv",
+        example_profile_path=tmp_path / "missing_example.yaml",
+    )
+    store.save_cv("CV_DE.pdf", b"%PDF-1.4\n%de\n")
+    store.save_cv("CV_EN.pdf", b"%PDF-1.4\n%en\n")
+    updated = store.update_cv_metadata(
+        "CV_DE.pdf",
+        label="Creative DE",
+        language="de",
+        target_roles=["Content Creator", "Social Media"],
+    )
+    assert updated is not None
+    assert updated["label"] == "Creative DE"
+    assert updated["language"] == "de"
+    assert store.get_cv_path("CV_DE.pdf").name == "CV_DE.pdf"
+    assert store.get_cv_path("missing.pdf").name in {"CV_DE.pdf", "CV_EN.pdf"}

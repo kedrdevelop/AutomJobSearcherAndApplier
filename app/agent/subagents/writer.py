@@ -32,6 +32,10 @@ def build_writer_agent(
         description="Writes tailored plain-text cover letters and short form messages.",
         instruction=instruction,
         output_schema=DraftedApplicationText,
-        tools=[db_tools.update_job_status],
+        tools=[
+            db_tools.list_jobs_by_status,
+            db_tools.save_job_draft,
+            db_tools.update_job_status,
+        ],
         after_model_callback=after_model_callback,
     )

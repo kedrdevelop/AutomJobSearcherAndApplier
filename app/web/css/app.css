@@ -10,6 +10,10 @@ body {
   min-height: 100vh;
 }
 
+a {
+  color: var(--md-sys-color-primary);
+}
+
 .app-shell {
   display: flex;
   min-height: 100vh;
@@ -148,7 +152,7 @@ body {
 }
 
 .md-card {
-  background: var(--md-sys-color-surface-container-lowest);
+  background: var(--md-sys-color-surface-container-low);
   border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: var(--md-sys-shape-corner-large);
   padding: 20px;
@@ -156,7 +160,7 @@ body {
 }
 
 .md-card-tonal {
-  background: var(--md-sys-color-surface-container-low);
+  background: var(--md-sys-color-surface-container);
   border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: var(--md-sys-shape-corner-large);
   padding: 20px;
@@ -266,7 +270,7 @@ body {
   width: 100%;
   border: 1px solid var(--md-sys-color-outline);
   border-radius: var(--md-sys-shape-corner-small);
-  background: var(--md-sys-color-surface-container-lowest);
+  background: var(--md-sys-color-surface-container-highest);
   color: var(--md-sys-color-on-surface);
   padding: 10px 12px;
   font: inherit;
@@ -306,8 +310,8 @@ body {
 
 .status-approved,
 .status-applied {
-  background: #d7f5dc;
-  color: #134e23;
+  background: #1b4328;
+  color: #b7f2c7;
 }
 
 .status-draft_ready,
@@ -376,7 +380,7 @@ table.md-table tr:hover td {
 .drawer-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(35, 25, 23, 0.42);
+  background: rgba(0, 0, 0, 0.62);
   display: flex;
   justify-content: flex-end;
   z-index: 40;
@@ -414,13 +418,14 @@ table.md-table tr:hover td {
   bottom: 24px;
   left: 50%;
   transform: translateX(-50%);
-  background: #352926;
-  color: #fff8f6;
+  background: #ede0dc;
+  color: #231917;
   padding: 12px 20px;
   border-radius: var(--md-sys-shape-corner-small);
   box-shadow: var(--md-sys-elevation-3);
   z-index: 60;
   font-size: 14px;
+  font-weight: 500;
 }
 
 @media (max-width: 720px) {

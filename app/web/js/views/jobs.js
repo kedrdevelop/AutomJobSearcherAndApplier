@@ -23,7 +23,7 @@ export async function renderJobsView(container) {
       <div class="md-card" style="margin-bottom: 16px;">
         <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px;">
           <div class="btn-row">
-            <select id="jobs-status-filter" style="height:40px; border-radius:20px; padding:0 14px; border:1px solid var(--md-sys-color-outline);">
+            <select id="jobs-status-filter" style="height:40px; border-radius:20px; padding:0 14px; border:1px solid var(--md-sys-color-outline); background:var(--md-sys-color-surface-container-highest); color:var(--md-sys-color-on-surface);">
               <option value="">Все статусы (${data.counts?.total ?? 0})</option>
               ${Object.entries(STATUS_LABELS)
                 .map(
@@ -128,25 +128,52 @@ export async function renderJobsView(container) {
 }
 
 async function openJobDrawer(jobId, onUpdated) {
-  const { job } = await apiRequest(`/api/jobs/${jobId}`);
+  const [{ job }, profileRes] = await Promise.all([
+    apiRequest(`/api/jobs/${jobId}`),
+    apiRequest("/api/profile"),
+  ]);
+  const cvs = profileRes.cvs || [];
   const backdrop = document.getElementById("job-drawer-backdrop");
   document.getElementById("drawer-job-title").textContent = job.title;
   document.getElementById("drawer-job-meta").textContent =
-    `${job.company || "Без компании"} | Fit: ${job.fit_score ?? "-"} | ${job.language || "-"}`;
+    `${job.company || "Без компании"} | Fit: ${job.fit_score ?? "-"} | Язык: ${job.language || "-"}`;
 
   const body = document.getElementById("drawer-body");
   body.innerHTML = `
-    <div class="field">
-      <label>Статус</label>
-      <select id="drawer-status">
-        ${Object.entries(STATUS_LABELS)
-          .map(
-            ([key, label]) =>
-              `<option value="${key}" ${job.status === key ? "selected" : ""}>${label}</option>`
-          )
-          .join("")}
-      </select>
+    <div class="form-grid">
+      <div class="field">
+        <label>Статус</label>
+        <select id="drawer-status">
+          ${Object.entries(STATUS_LABELS)
+            .map(
+              ([key, label]) =>
+                `<option value="${key}" ${job.status === key ? "selected" : ""}>${label}</option>`
+            )
+            .join("")}
+        </select>
+      </div>
+      <div class="field">
+        <label>Язык вакансии и CL</label>
+        <input id="drawer-language" value="${escapeHtml(job.language || "")}" placeholder="de / en" />
+      </div>
+      <div class="field" style="grid-column: 1 / -1;">
+        <label>Выбранное резюме (CV PDF)</label>
+        <select id="drawer-selected-cv">
+          <option value="">Авто (по умолчанию)</option>
+          ${cvs
+            .map(
+              (cv) =>
+                `<option value="${escapeHtml(cv.filename)}" ${job.selected_cv_filename === cv.filename ? "selected" : ""}>${escapeHtml(cv.label || cv.filename)} (${escapeHtml(cv.language)})</option>`
+            )
+            .join("")}
+        </select>
+      </div>
     </div>
+
+    <label style="display:flex; align-items:center; gap:10px; font-size:14px;">
+      <input type="checkbox" id="drawer-needs-cl" ${job.needs_cover_letter !== false ? "checked" : ""} />
+      Для этой вакансии требуется Cover Letter (CL)
+    </label>
 
     <div class="field">
       <label>Короткое сообщение для формы (Nachricht an den Arbeitgeber)</label>
@@ -157,10 +184,10 @@ async function openJobDrawer(jobId, onUpdated) {
     </div>
 
     <div class="field">
-      <label>Сопроводительное письмо (хранится как текст; очищено от AI-следов)</label>
+      <label>Cover Letter / CL (хранится как текст на языке вакансии; очищено от AI-следов)</label>
       <textarea id="drawer-cover-letter" style="min-height:220px;">${escapeHtml(job.cover_letter_text || "")}</textarea>
       <div class="btn-row">
-        <button id="btn-copy-letter" class="btn btn-text" type="button">Копировать письмо</button>
+        <button id="btn-copy-letter" class="btn btn-text" type="button">Копировать CL</button>
         <a class="btn btn-outlined" href="/api/jobs/${job.id}/cover-letter.pdf" target="_blank" rel="noopener">
           <span class="material-symbols-outlined">picture_as_pdf</span>
           Print-to-PDF (временный)
@@ -200,6 +227,9 @@ async function openJobDrawer(jobId, onUpdated) {
         method: "PATCH",
         body: {
           status: document.getElementById("drawer-status").value,
+          language: document.getElementById("drawer-language").value,
+          selected_cv_filename: document.getElementById("drawer-selected-cv").value,
+          needs_cover_letter: document.getElementById("drawer-needs-cl").checked,
           short_message: document.getElementById("drawer-short-message").value,
           cover_letter_text: document.getElementById("drawer-cover-letter").value,
           notes: document.getElementById("drawer-notes").value,

@@ -32,6 +32,8 @@ class JobUpdatePayload(BaseModel):
     company: str | None = None
     location: str | None = None
     language: str | None = None
+    needs_cover_letter: bool | None = None
+    selected_cv_filename: str | None = None
     cover_letter_text: str | None = None
     short_message: str | None = None
     notes: str | None = None

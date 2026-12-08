@@ -5,8 +5,18 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from pydantic import BaseModel
 
 router = APIRouter(prefix="/api/profile", tags=["profile"])
+
+
+class CvMetadataPayload(BaseModel):
+    """Editable metadata helping agents choose the best CV per vacancy."""
+
+    label: str | None = None
+    language: str | None = None
+    target_roles: list[str] | None = None
+    notes: str | None = None
 
 
 @router.get("")
@@ -47,6 +57,26 @@ async def upload_cv(request: Request, file: UploadFile = File(...)) -> dict[str,
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"uploaded": saved, "cvs": store.list_cvs()}
+
+
+@router.patch("/cv/{filename}")
+async def update_cv_metadata(
+    request: Request,
+    filename: str,
+    payload: CvMetadataPayload,
+) -> dict[str, Any]:
+    """Update label, language, target roles, or notes for a stored CV PDF."""
+    store = request.app.state.profile_store
+    updated = store.update_cv_metadata(
+        filename=filename,
+        label=payload.label,
+        language=payload.language,
+        target_roles=payload.target_roles,
+        notes=payload.notes,
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="CV file not found.")
+    return {"cv": updated, "cvs": store.list_cvs()}
 
 
 @router.delete("/cv/{filename}")

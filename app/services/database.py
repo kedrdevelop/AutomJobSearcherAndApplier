@@ -88,6 +88,8 @@ class Database:
                     fit_score INTEGER,
                     dealbreakers_json TEXT DEFAULT '[]',
                     angles_json TEXT DEFAULT '[]',
+                    needs_cover_letter INTEGER NOT NULL DEFAULT 1,
+                    selected_cv_filename TEXT DEFAULT '',
                     cover_letter_text TEXT DEFAULT '',
                     short_message TEXT DEFAULT '',
                     status TEXT NOT NULL DEFAULT 'new',
@@ -112,6 +114,18 @@ class Database:
                 );
                 """
             )
+            existing_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(jobs)").fetchall()
+            }
+            if "needs_cover_letter" not in existing_cols:
+                conn.execute(
+                    "ALTER TABLE jobs ADD COLUMN needs_cover_letter INTEGER NOT NULL DEFAULT 1"
+                )
+            if "selected_cv_filename" not in existing_cols:
+                conn.execute(
+                    "ALTER TABLE jobs ADD COLUMN selected_cv_filename TEXT DEFAULT ''"
+                )
             for key, value in self._defaults.items():
                 conn.execute(
                     "INSERT OR IGNORE INTO settings (key, value_json) VALUES (?, ?)",
@@ -166,12 +180,12 @@ class Database:
                     END
                 """,
                 (
-                    name.strip() or clean_url,
+                    clean_ai_text(name.strip()) or clean_url,
                     clean_url,
                     source_type,
                     1 if enabled else 0,
                     discovered_by,
-                    notes.strip(),
+                    clean_ai_text(notes.strip()),
                     now,
                 ),
             )
@@ -188,6 +202,8 @@ class Database:
                 continue
             if key == "enabled":
                 value = 1 if value else 0
+            elif key in {"name", "notes"} and value is not None:
+                value = clean_ai_text(str(value))
             updates.append(f"{key} = ?")
             params.append(value)
 
@@ -236,6 +252,8 @@ class Database:
         data = dict(row)
         data["dealbreakers"] = json.loads(data.pop("dealbreakers_json") or "[]")
         data["angles"] = json.loads(data.pop("angles_json") or "[]")
+        data["needs_cover_letter"] = bool(data.get("needs_cover_letter", 1))
+        data["selected_cv_filename"] = data.get("selected_cv_filename") or ""
         return data
 
     def list_jobs(self, status: str | None = None) -> list[dict[str, Any]]:
@@ -313,10 +331,22 @@ class Database:
             updates.append("status = ?")
             params.append(status)
 
-        for plain_field in ("title", "company", "location", "language", "description", "notes"):
+        for plain_field in (
+            "title",
+            "company",
+            "location",
+            "language",
+            "description",
+            "notes",
+            "selected_cv_filename",
+        ):
             if plain_field in fields and fields[plain_field] is not None:
                 updates.append(f"{plain_field} = ?")
                 params.append(clean_ai_text(str(fields[plain_field])))
+
+        if "needs_cover_letter" in fields and fields["needs_cover_letter"] is not None:
+            updates.append("needs_cover_letter = ?")
+            params.append(1 if fields["needs_cover_letter"] else 0)
 
         for ai_text_field in ("cover_letter_text", "short_message"):
             if ai_text_field in fields and fields[ai_text_field] is not None:
@@ -388,6 +418,8 @@ class Database:
             "company",
             "location",
             "language",
+            "selected_cv_filename",
+            "needs_cover_letter",
             "url",
             "updated_at",
         ]

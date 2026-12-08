@@ -22,8 +22,20 @@ from app.services.text_cleaner import clean_ai_text
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 
 
+def _clean_nested_value(value: Any) -> Any:
+    """Recursively sanitize strings inside dict/list tool arguments."""
+    if isinstance(value, str):
+        return clean_ai_text(value)
+    if isinstance(value, list):
+        return [_clean_nested_value(item) for item in value]
+    if isinstance(value, dict):
+        return {k: _clean_nested_value(v) for k, v in value.items()}
+    return value
+
+
 def clean_agent_response_callback(callback_context: Any, llm_response: Any) -> Any:
-    """ADK after_model_callback that cleans AI typography/invisible traces in every LLM response."""
+    """ADK after_model_callback that cleans AI traces in every text part and tool call."""
+    _ = callback_context
     content = getattr(llm_response, "content", None)
     parts = getattr(content, "parts", None) if content is not None else None
     if not parts:
@@ -33,6 +45,11 @@ def clean_agent_response_callback(callback_context: Any, llm_response: Any) -> A
         text = getattr(part, "text", None)
         if isinstance(text, str) and text:
             part.text = clean_ai_text(text)
+        function_call = getattr(part, "function_call", None)
+        if function_call is not None:
+            args = getattr(function_call, "args", None)
+            if isinstance(args, dict):
+                function_call.args = _clean_nested_value(args)
     return llm_response
 
 
@@ -102,6 +119,7 @@ async def run_discovery_pipeline(
 
         prompt_payload = {
             "profile": profile,
+            "available_cvs": profile_store.list_cvs(),
             "enabled_sources": sources,
             "search_queries": ui_settings.get("search_queries", []),
         }
@@ -145,8 +163,8 @@ async def run_apply_pipeline(
     run_id = db.create_run("apply")
     try:
         profile = profile_store.load_profile()
-        cv_path = profile_store.get_active_cv()
-        if not cv_path:
+        available_cvs = profile_store.list_cvs()
+        if not available_cvs:
             raise RuntimeError("No CV PDF uploaded. Upload a CV in Profile & CV before applying.")
 
         ui_settings = db.get_settings()
@@ -166,9 +184,12 @@ async def run_apply_pipeline(
 
         processed = 0
         for job in targets:
+            cv_path = profile_store.get_cv_path(job.get("selected_cv_filename"))
+            if not cv_path:
+                raise RuntimeError("No CV PDF uploaded. Upload a CV in Profile & CV before applying.")
             await runner.publish(
                 "progress",
-                f"Opening browser-use for #{job['id']}: {job['title']} ({job['company']})",
+                f"Opening browser-use for #{job['id']}: {job['title']} ({job['company']}) [CV: {cv_path.name}]",
             )
             result = await apply_with_browser_use(
                 job=job,

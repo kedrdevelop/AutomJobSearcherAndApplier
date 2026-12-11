@@ -120,9 +120,9 @@ async def run_discovery_pipeline(
     """Run two-pass hybrid discovery: algorithmic date-filtered collection -> DB dedup -> batch LLM ranking."""
     run_id = db.create_run("discover")
     try:
-        api_key = settings.google_api_key or os.getenv("GOOGLE_API_KEY", "")
+        api_key = os.getenv("GOOGLE_API_KEY", "").strip() or settings.google_api_key
         if not api_key:
-            raise RuntimeError("GOOGLE_API_KEY is missing. Configure it in .env before running search.")
+            raise RuntimeError("GOOGLE_API_KEY is missing. Configure it in Settings or .env before running search.")
 
         profile = profile_store.load_profile()
         available_cvs = profile_store.list_cvs()

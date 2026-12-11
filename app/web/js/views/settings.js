@@ -15,6 +15,8 @@ export async function renderSettingsView(container) {
     apiRequest("/api/sources"),
   ]);
   const settings = settingsRes.settings || {};
+  const apiKeyConfigured = Boolean(settingsRes.api_key_configured);
+  const apiKeyMasked = settingsRes.api_key_masked || "";
   const priorities = settings.search_priorities || {};
   const sources = sourcesRes.sources || [];
   const selectedModel = settings.search_model || "gemini-3.5-flash-lite";
@@ -80,6 +82,20 @@ export async function renderSettingsView(container) {
       <div class="md-card">
         <h2 class="title-medium">${escapeHtml(t("models_heading"))}</h2>
         <form id="settings-form" style="display:flex; flex-direction:column; gap:14px;">
+          <div class="field">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <label>${escapeHtml(t("lbl_api_key"))}</label>
+              <span class="status-chip ${apiKeyConfigured ? "status-approved" : "status-needs_manual"}">
+                ${
+                  apiKeyConfigured
+                    ? escapeHtml(t("api_key_set", { masked: apiKeyMasked }))
+                    : escapeHtml(t("api_key_missing"))
+                }
+              </span>
+            </div>
+            <input name="google_api_key" type="password" autocomplete="off" placeholder="${escapeHtml(t("placeholder_api_key"))}" />
+          </div>
+
           <div class="field">
             <label>${escapeHtml(t("lbl_search_model"))}</label>
             <select name="search_model">
@@ -220,6 +236,7 @@ export async function renderSettingsView(container) {
         }
       });
 
+    const apiKeyInput = String(fd.get("google_api_key") || "").trim();
     const payload = {
       search_model: String(fd.get("search_model") || "gemini-3.5-flash-lite").trim(),
       max_age_days: Math.min(30, Math.max(1, Number(fd.get("max_age_days") || 2))),
@@ -242,9 +259,13 @@ export async function renderSettingsView(container) {
         .map((s) => s.trim())
         .filter(Boolean),
     };
+    if (apiKeyInput) {
+      payload.google_api_key = apiKeyInput;
+    }
     try {
       await apiRequest("/api/settings", { method: "PUT", body: { settings: payload } });
       showSnackbar(t("snack_settings_saved"));
+      await renderSettingsView(container);
     } catch (err) {
       showSnackbar(err.message);
     }

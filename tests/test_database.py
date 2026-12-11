@@ -181,3 +181,42 @@ def test_new_discovery_columns_seen_signatures_and_settings_defaults(tmp_path: P
     assert "https://matter.jobs.personio.de/job/123" in seen_urls
     assert "https://www.linkedin.com/jobs/view/999" in seen_urls
     assert "mattergmbh|contentcreatormwd" in seen_sigs
+
+
+def test_settings_api_key_masked_and_persisted_to_env(tmp_path: Path, monkeypatch) -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.api.routes_settings import router as settings_router
+    from app.config import Settings
+
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text("APP_PORT=8000\n", encoding="utf-8")
+
+    app = FastAPI()
+    app.state.db = Database(tmp_path / "jobs.db", tmp_path / "apps.csv")
+    app.state.settings = Settings(base_dir=tmp_path, data_dir=tmp_path, google_api_key="")
+    app.include_router(settings_router)
+    client = TestClient(app)
+
+    res_init = client.get("/api/settings")
+    assert res_init.status_code == 200
+    assert res_init.json()["api_key_configured"] is False
+
+    res_put = client.put(
+        "/api/settings",
+        json={"settings": {"google_api_key": "AIzaSyTestKey1234567890", "max_age_days": 3}},
+    )
+    assert res_put.status_code == 200
+    body = res_put.json()
+    assert body["api_key_configured"] is True
+    assert body["api_key_masked"] == "AIzaSy...7890"
+    assert "GOOGLE_API_KEY=AIzaSyTestKey1234567890" in env_file.read_text(encoding="utf-8")
+    assert app.state.settings.google_api_key == "AIzaSyTestKey1234567890"
+
+    # Saving other settings with no key must preserve the existing key
+    res_put2 = client.put("/api/settings", json={"settings": {"max_age_days": 4}})
+    assert res_put2.status_code == 200
+    assert res_put2.json()["api_key_configured"] is True
+    assert res_put2.json()["settings"]["max_age_days"] == 4

@@ -174,6 +174,10 @@ const TRANSLATIONS = {
     snack_source_deleted: "Source deleted",
 
     models_heading: "Gemini Model, Defaults & Priority Weights",
+    lbl_api_key: "Gemini API Key (GOOGLE_API_KEY)",
+    api_key_set: "Configured ({masked})",
+    api_key_missing: "Not set",
+    placeholder_api_key: "Paste AIza... key (leave blank to keep current)",
     lbl_search_model: "Ranking & 2nd-pass model",
     lbl_default_max_age: "Default period (days)",
     lbl_default_max_jobs: "Default max jobs",
@@ -361,6 +365,10 @@ const TRANSLATIONS = {
     snack_source_deleted: "Джерело видалено",
 
     models_heading: "Модель Gemini, параметри та ваги пріоритетів",
+    lbl_api_key: "Ключ Gemini API (GOOGLE_API_KEY)",
+    api_key_set: "Налаштовано ({masked})",
+    api_key_missing: "Не задано",
+    placeholder_api_key: "Вставте ключ AIza... (порожньо — залишити поточний)",
     lbl_search_model: "Модель оцінки та 2-го проходу",
     lbl_default_max_age: "Період за замовчуванням (днів)",
     lbl_default_max_jobs: "Макс. вакансій за замовчуванням",
@@ -548,6 +556,10 @@ const TRANSLATIONS = {
     snack_source_deleted: "Источник удалён",
 
     models_heading: "Модель Gemini, параметры и веса приоритетов",
+    lbl_api_key: "Ключ Gemini API (GOOGLE_API_KEY)",
+    api_key_set: "Настроен ({masked})",
+    api_key_missing: "Не задан",
+    placeholder_api_key: "Вставьте ключ AIza... (пусто — оставить текущий)",
     lbl_search_model: "Модель оценки и 2-го прохода",
     lbl_default_max_age: "Период по умолчанию (дней)",
     lbl_default_max_jobs: "Макс. вакансий по умолчанию",

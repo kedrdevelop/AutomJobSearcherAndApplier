@@ -1,16 +1,18 @@
 # AutomJobSearcher
 
-A local-first AI assistant for discovering job postings, evaluating fit, drafting cover letters, and filling out application forms directly from your computer.
+A fast, local-first job discovery cabinet built with **FastAPI**, **Material Design 3**, **JobSpy**, **Bundesagentur für Arbeit REST API**, public **ATS XML/JSON feeds**, and **Gemini API**.
 
-Built with **Google ADK**, local **`browser-use`**, **FastAPI**, and a lightweight **Material Design 3** web cabinet. No personal data is hardcoded in the repository: every user configures their own profile, uploads their CV, and manages job sources directly through the browser UI.
+No personal data is hardcoded in the repository: every user configures their own profile, location aliases, exclusion keywords, and ATS sources directly through the browser UI (`http://127.0.0.1:8000`).
 
 ## Key Features
 
-- **Material Design 3 Web Cabinet (`http://127.0.0.1:8000`):** Track pipeline progress in real time, manage vacancies and statuses, edit personal details, and upload your CV PDF.
-- **SQLite Persistence (`data/jobs.db`):** Stores job sources, URL-deduplicated vacancies, fit evaluations, and auto-exports `data/applications.csv`.
-- **Plain-Text Cover Letters + On-Demand Print-to-PDF:** Cover letters are stored as clean text (ready to copy into emails or form fields) and rendered to a temporary PDF via Chromium Print-to-PDF only when a form requires a PDF attachment or when downloaded.
-- **Background AI-Trace Cleaner:** Every agent output and cover letter passes through a deterministic cleaner removing invisible Unicode characters, smart quotes, and typographic dashes.
-- **Supervised Browser Automation (`browser-use`):** Uses a visible local Chromium profile (`data/browser_profile/`) to preserve login sessions and pauses right before the final Submit button by default (`AUTO_SUBMIT=false`).
+- **Fast Two-Pass Hybrid Discovery:**
+  1. **Algorithmic Pass 1 (0 LLM tokens):** Concurrently fetches fresh postings strictly within `max_age_days` (default `2` days) from LinkedIn/Indeed/Google (`python-jobspy`), the official Bundesagentur für Arbeit API (`veroeffentlichtseit` + `externeURL`), and saved company ATS feeds (Personio XML, Greenhouse, Lever, Ashby).
+  2. **Deterministic Pre-Filtering & Direct Links:** Filters by exact age cutoff, employment constraints, dynamic profile-driven locations/roles, resolves aggregator links to direct employer application URLs (`Прямая ссылка` vs `Агрегатор`), and deduplicates against SQLite.
+  3. **Single-Batch Gemini Ranking:** Evaluates all fresh unseen candidates in a single Gemini API call (`gemini-3.5-flash-lite` by default, switchable to `gemini-3.8-flash`, `gemini-4-hydrogen`, or `gemini-4-neon` in Settings) using your priority weights.
+  4. **Automatic 2nd-Pass Search:** If fewer than 2 new matching jobs remain after DB deduplication, automatically runs a broadened + `google_search` grounding pass excluding already-seen URLs, or reports clearly when no new matches exist for the selected period.
+- **Material Design 3 Web Cabinet (`http://127.0.0.1:8000`):** Run searches, review direct application links and fit reasons, manage Found (`Найдено`) / Applied (`Подано`) statuses in bulk, and delete unwanted entries.
+- **SQLite Persistence & CSV Export:** Stores sources, deduplicated vacancies, run history, and settings in `data/jobs.db`, and automatically exports `data/applications.csv`.
 
 ---
 
@@ -30,7 +32,6 @@ If this is a fresh computer without developer tools installed, set up **Git**, *
   ```bash
   xcode-select --install
   ```
-  (Or `brew install git` via Homebrew.)
 - **Linux (Ubuntu / Debian):**
   ```bash
   sudo apt update && sudo apt install -y git
@@ -48,7 +49,6 @@ If this is a fresh computer without developer tools installed, set up **Git**, *
   ```bash
   brew install python@3.12
   ```
-  (Or download the macOS installer from https://www.python.org/downloads/macos/.)
 - **Linux (Ubuntu / Debian):**
   ```bash
   sudo apt update && sudo apt install -y python3 python3-venv python3-pip
@@ -61,8 +61,6 @@ git --version
 python --version
 ```
 
-_(On macOS/Linux, use `python3 --version` if `python` is not mapped to Python 3.)_
-
 ### Get a Gemini API Key
 
 1. Open Google AI Studio: https://aistudio.google.com/apikey
@@ -73,7 +71,7 @@ _(On macOS/Linux, use `python3 --version` if `python` is not mapped to Python 3.
 
 ## 2. Quick Setup & Verification (Recommended)
 
-Clone the repository and run the automated setup script. It creates `.venv`, installs all Python dependencies, installs Playwright Chromium, initializes `.env` and `data/`, and verifies the configuration and unit tests:
+Clone the repository and run the automated setup script. It creates `.venv`, installs all Python dependencies (`fastapi`, `python-jobspy`, `google-genai`, `truststore`, etc.), initializes `.env` and `data/`, and verifies imports and unit tests:
 
 ```bash
 git clone https://github.com/kedrdevelop/AutomJobSearcherAndApplier.git
@@ -99,12 +97,10 @@ python scripts/setup.py --check-only
 
 ## 3. Manual Installation (Alternative)
 
-If you prefer installing step by step instead of using `scripts/setup.py`:
-
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/kedrdevelop/AutomJobSearcher.git
-   cd AutomJobSearcher
+   git clone https://github.com/kedrdevelop/AutomJobSearcherAndApplier.git
+   cd AutomJobSearcherAndApplier
    ```
 2. **Create and activate a virtual environment:**
    - **Windows (PowerShell):**
@@ -118,11 +114,10 @@ If you prefer installing step by step instead of using `scripts/setup.py`:
      python3 -m venv .venv
      source .venv/bin/activate
      ```
-3. **Install dependencies and Chromium:**
+3. **Install dependencies:**
    ```bash
    pip install --upgrade pip
    pip install -e ".[dev]"
-   playwright install chromium
    ```
 4. **Create `.env`:**
    - **Windows (PowerShell):** `Copy-Item .env.example .env`
@@ -131,8 +126,9 @@ If you prefer installing step by step instead of using `scripts/setup.py`:
 
 ---
 
-## 4. Launch & First Run
+## 4. Launch & One-Click Shortcut
 
+### Option A: Terminal Launch
 Start the local web server (your default browser opens automatically at `http://127.0.0.1:8000`):
 
 - **Windows:**
@@ -144,11 +140,20 @@ Start the local web server (your default browser opens automatically at `http://
   .venv/bin/python run.py
   ```
 
+### Option B: Windows 1-Click Desktop Shortcut (with Icon)
+Create a Desktop shortcut (`AutomJobSearcher`) that starts the server (or focuses the browser if already running on port `8000`):
+
+```powershell
+.venv\Scripts\python.exe scripts/create_shortcut.py
+```
+
+To place it on your **Windows Taskbar**, right-click the **AutomJobSearcher** shortcut on your Desktop → **Pin to taskbar** (*Закрепить на панели задач*).
+
 ### First-time setup inside the Web UI
 
-1. Open **Profile & CV** (`Профиль и CV`), fill in your contact details, target roles/locations, skills, and `do_not_invent` rules, then upload your CV PDF.
-2. Open **Settings** (`Настройки`) to add career page URLs (or import `examples/sources.example.json`), adjust Gemini models, and verify `auto_submit` is off while testing.
-3. Open **Dashboard** (`Дашборд`) to run job discovery, review drafted cover letters in **Jobs** (`Вакансии`), and launch `browser-use` form filling when ready.
+1. Open **Profile & CV** (`Профиль и CV`), fill in your target roles, locations, skills, and optionally upload your CV PDF.
+2. Open **Settings** (`Настройки`) to import `examples/sources.example.json` (or add your own company ATS URLs), pick your Gemini model, and configure `search_country`, `exclude_keywords`, `location_aliases`, and priority weights.
+3. Open **Dashboard** (`Дашборд`), set the strict **Period (days)** (e.g. `2`), and click **Find fresh jobs** (`Найти свежие вакансии`). Review results and direct links in **Jobs** (`Вакансии`).
 
 ---
 
@@ -156,8 +161,8 @@ Start the local web server (your default browser opens automatically at `http://
 
 ```powershell
 # Windows
-.venv\Scripts\python.exe -m pytest
+.venv\Scripts\python.exe -m pytest -q
 
 # macOS / Linux
-.venv/bin/python -m pytest
+.venv/bin/python -m pytest -q
 ```

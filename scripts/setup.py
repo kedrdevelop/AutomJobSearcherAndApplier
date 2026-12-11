@@ -4,8 +4,7 @@ Uses only the Python standard library so it can run before `.venv` exists.
 
 Usage:
     python scripts/setup.py                # Full install + initialization + checks
-    python scripts/setup.py --check-only   # Verify existing .venv, packages, browser, and config
-    python scripts/setup.py --skip-browser # Install Python deps without installing Chromium
+    python scripts/setup.py --check-only   # Verify existing .venv, packages, and config
     python scripts/setup.py --skip-tests   # Skip pytest during checks
 """
 
@@ -30,10 +29,9 @@ CORE_IMPORTS = [
     "yaml",
     "httpx",
     "bs4",
-    "jinja2",
-    "google.adk",
-    "browser_use",
-    "playwright",
+    "truststore",
+    "jobspy",
+    "google.genai",
     "app.main",
 ]
 
@@ -70,8 +68,8 @@ def _read_env_key(env_path: Path, key: str) -> str:
     return ""
 
 
-def _bootstrap_venv_and_deps(skip_browser: bool) -> list[tuple[str, str]]:
-    """Create `.venv`, install dependencies, install Chromium, and bootstrap local data."""
+def _bootstrap_venv_and_deps() -> list[tuple[str, str]]:
+    """Create `.venv`, install dependencies, and bootstrap local data."""
     issues: list[tuple[str, str]] = []
 
     if sys.version_info < MIN_PYTHON:
@@ -102,11 +100,6 @@ def _bootstrap_venv_and_deps(skip_browser: bool) -> list[tuple[str, str]]:
         issues.append(("FAIL", "pip install -e '.[dev]' failed"))
         return issues
 
-    if not skip_browser:
-        res_pw = _run_cmd([str(venv_py), "-m", "playwright", "install", "chromium"])
-        if res_pw.returncode != 0:
-            issues.append(("FAIL", "playwright install chromium failed"))
-
     if not ENV_FILE.is_file() and ENV_EXAMPLE.is_file():
         shutil.copyfile(ENV_EXAMPLE, ENV_FILE)
         print("Created .env from .env.example (remember to set GOOGLE_API_KEY).")
@@ -126,12 +119,11 @@ def _bootstrap_venv_and_deps(skip_browser: bool) -> list[tuple[str, str]]:
     return issues
 
 
-def _run_checks(skip_browser: bool, skip_tests: bool) -> list[tuple[str, str]]:
+def _run_checks(skip_tests: bool) -> list[tuple[str, str]]:
     """Run non-destructive verification checks and return status entries."""
     results: list[tuple[str, str]] = []
     venv_py = _venv_python()
 
-    # 1. Venv & Python version
     if not venv_py.is_file():
         results.append(("FAIL", f"Virtual environment missing at {venv_py}. Run without --check-only."))
         return results
@@ -154,7 +146,6 @@ def _run_checks(skip_browser: bool, skip_tests: bool) -> list[tuple[str, str]]:
     else:
         results.append(("OK", f".venv Python {ver_str} ({venv_py})"))
 
-    # 2. Core imports
     import_script = (
         "import importlib, sys; "
         f"mods = {CORE_IMPORTS!r}; "
@@ -169,39 +160,18 @@ def _run_checks(skip_browser: bool, skip_tests: bool) -> list[tuple[str, str]]:
     if imp_res.returncode != 0:
         results.append(("FAIL", f"Package import check failed: {imp_res.stdout.strip() or imp_res.stderr.strip()}"))
     else:
-        results.append(("OK", f"All {len(CORE_IMPORTS)} core modules import cleanly (including google.adk, browser_use, app.main)"))
+        results.append(("OK", f"All {len(CORE_IMPORTS)} core modules import cleanly (including jobspy, google.genai, app.main)"))
 
-    # 3. Playwright Chromium executable
-    if skip_browser:
-        results.append(("WARN", "Playwright Chromium check skipped (--skip-browser)"))
-    else:
-        pw_script = (
-            "from pathlib import Path; "
-            "from playwright.sync_api import sync_playwright; "
-            "p = sync_playwright().start(); "
-            "exe = Path(p.chromium.executable_path); "
-            "p.stop(); "
-            "print(exe); "
-            "raise SystemExit(0 if exe.is_file() else 1)"
-        )
-        pw_res = _capture_cmd([str(venv_py), "-c", pw_script])
-        if pw_res.returncode != 0:
-            results.append(("FAIL", "Playwright Chromium binary not found. Run: .venv\\Scripts\\python -m playwright install chromium"))
-        else:
-            results.append(("OK", f"Playwright Chromium ready ({pw_res.stdout.strip()})"))
-
-    # 4. .env & GOOGLE_API_KEY
     if not ENV_FILE.is_file():
         results.append(("WARN", ".env file missing (copy .env.example to .env and set GOOGLE_API_KEY)"))
     else:
         api_key = _read_env_key(ENV_FILE, "GOOGLE_API_KEY")
         placeholders = {"", "your_gemini_api_key_here", "changeme"}
         if api_key in placeholders:
-            results.append(("WARN", ".env exists, but GOOGLE_API_KEY is empty/placeholder (required for AI agents)"))
+            results.append(("WARN", ".env exists, but GOOGLE_API_KEY is empty/placeholder (required for ranking & 2nd pass)"))
         else:
             results.append(("OK", ".env exists and GOOGLE_API_KEY is configured"))
 
-    # 5. Local data files (profile.yaml, jobs.db, CV PDF)
     profile_path = ROOT_DIR / "data" / "profile.yaml"
     db_path = ROOT_DIR / "data" / "jobs.db"
     cv_dir = ROOT_DIR / "data" / "cv"
@@ -215,9 +185,8 @@ def _run_checks(skip_browser: bool, skip_tests: bool) -> list[tuple[str, str]]:
     if cv_files:
         results.append(("OK", f"CV PDF uploaded ({len(cv_files)} file(s) in data/cv/)"))
     else:
-        results.append(("WARN", "No CV PDF in data/cv/ yet (upload one in Profile & CV before running Applier)"))
+        results.append(("WARN", "No CV PDF in data/cv/ yet (optional: upload in Profile & CV for CV matching)"))
 
-    # 6. Unit tests
     if skip_tests:
         results.append(("WARN", "Unit tests skipped (--skip-tests)"))
     else:
@@ -236,16 +205,15 @@ def main() -> int:
     """CLI entrypoint for automated installation and configuration verification."""
     parser = argparse.ArgumentParser(description="AutomJobSearcher setup and environment verifier.")
     parser.add_argument("--check-only", action="store_true", help="Only run verification checks without installing.")
-    parser.add_argument("--skip-browser", action="store_true", help="Skip Playwright Chromium install and check.")
     parser.add_argument("--skip-tests", action="store_true", help="Skip running pytest.")
     args = parser.parse_args()
 
     all_results: list[tuple[str, str]] = []
     if not args.check_only:
-        all_results.extend(_bootstrap_venv_and_deps(skip_browser=args.skip_browser))
+        all_results.extend(_bootstrap_venv_and_deps())
 
     if not any(level == "FAIL" for level, _ in all_results):
-        all_results.extend(_run_checks(skip_browser=args.skip_browser, skip_tests=args.skip_tests))
+        all_results.extend(_run_checks(skip_tests=args.skip_tests))
 
     print("\n=== AutomJobSearcher Configuration Checklist ===")
     has_fail = False

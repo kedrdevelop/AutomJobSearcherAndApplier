@@ -10,32 +10,18 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.agent.pipeline import (
-    run_apply_pipeline,
-    run_discovery_pipeline,
-    run_write_cl_pipeline,
-)
+from app.agent.pipeline import run_discovery_pipeline
 
 router = APIRouter(prefix="/api/pipeline", tags=["pipeline"])
 
 
 class DiscoverRequest(BaseModel):
-    """Discovery mode options: autonomous search or user-provided sources only."""
+    """Fast discovery options: strict freshness window, direct link filter, and max jobs."""
 
     mode: Literal["auto", "sources_only"] = "auto"
-    max_jobs: int = Field(default=5, ge=1, le=50)
-
-
-class WriteClRequest(BaseModel):
-    """Optional list of specific job IDs for Stage 2 Cover Letter drafting."""
-
-    job_ids: list[int] | None = None
-
-
-class ApplyRequest(BaseModel):
-    """Optional list of specific job IDs to process with browser-use."""
-
-    job_ids: list[int] | None = None
+    max_jobs: int = Field(default=10, ge=1, le=50)
+    max_age_days: int = Field(default=2, ge=1, le=30)
+    only_direct_links: bool = False
 
 
 @router.get("/status")
@@ -59,13 +45,15 @@ async def start_discovery(
     request: Request,
     payload: DiscoverRequest | None = None,
 ) -> dict[str, Any]:
-    """Trigger background job discovery, evaluation, and drafting."""
+    """Trigger background hybrid job discovery and batch LLM ranking."""
     runner = request.app.state.task_runner
     settings = request.app.state.settings
     db = request.app.state.db
     profile_store = request.app.state.profile_store
     search_mode = payload.mode if payload else "auto"
-    max_jobs = payload.max_jobs if payload else 5
+    max_jobs = payload.max_jobs if payload else 10
+    max_age_days = payload.max_age_days if payload else 2
+    only_direct_links = payload.only_direct_links if payload else False
 
     started = await runner.start(
         "discover",
@@ -76,50 +64,20 @@ async def start_discovery(
             runner,
             search_mode=search_mode,
             max_jobs=max_jobs,
+            max_age_days=max_age_days,
+            only_direct_links=only_direct_links,
         ),
     )
     if not started:
-        raise HTTPException(status_code=409, detail="Another pipeline task is already running.")
-    return {"started": True, "task_name": "discover", "mode": search_mode, "max_jobs": max_jobs}
-
-
-@router.post("/write-cl")
-async def start_write_cl(
-    request: Request,
-    payload: WriteClRequest | None = None,
-) -> dict[str, Any]:
-    """Trigger Stage 2 (WriterAgent) to draft Cover Letters for evaluated jobs."""
-    runner = request.app.state.task_runner
-    settings = request.app.state.settings
-    db = request.app.state.db
-    profile_store = request.app.state.profile_store
-    job_ids = payload.job_ids if payload else None
-
-    started = await runner.start(
-        "write_cl",
-        lambda: run_write_cl_pipeline(settings, db, profile_store, runner, job_ids=job_ids),
-    )
-    if not started:
-        raise HTTPException(status_code=409, detail="Another pipeline task is already running.")
-    return {"started": True, "task_name": "write_cl"}
-
-
-@router.post("/apply")
-async def start_apply(request: Request, payload: ApplyRequest | None = None) -> dict[str, Any]:
-    """Trigger local browser-use application filling for approved/selected jobs."""
-    runner = request.app.state.task_runner
-    settings = request.app.state.settings
-    db = request.app.state.db
-    profile_store = request.app.state.profile_store
-    job_ids = payload.job_ids if payload else None
-
-    started = await runner.start(
-        "apply",
-        lambda: run_apply_pipeline(settings, db, profile_store, runner, job_ids=job_ids),
-    )
-    if not started:
-        raise HTTPException(status_code=409, detail="Another pipeline task is already running.")
-    return {"started": True, "task_name": "apply"}
+        raise HTTPException(status_code=409, detail="Another search task is already running.")
+    return {
+        "started": True,
+        "task_name": "discover",
+        "mode": search_mode,
+        "max_jobs": max_jobs,
+        "max_age_days": max_age_days,
+        "only_direct_links": only_direct_links,
+    }
 
 
 @router.get("/events")

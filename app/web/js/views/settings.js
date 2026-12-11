@@ -2,6 +2,13 @@ import { apiRequest, showSnackbar } from "../api.js";
 import { t } from "../i18n.js";
 import { escapeHtml } from "../main.js";
 
+const SEARCH_MODELS = [
+  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite (быстрая, по умолчанию)" },
+  { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash (сбалансированная)" },
+  { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen (умнее)" },
+  { id: "gemini-4-neon", label: "Gemini 4 Neon (макс. глубина)" },
+];
+
 export async function renderSettingsView(container) {
   const [settingsRes, sourcesRes] = await Promise.all([
     apiRequest("/api/settings"),
@@ -10,6 +17,7 @@ export async function renderSettingsView(container) {
   const settings = settingsRes.settings || {};
   const priorities = settings.search_priorities || {};
   const sources = sourcesRes.sources || [];
+  const selectedModel = settings.search_model || "gemini-3.5-flash-lite";
 
   container.innerHTML = `
     <div class="grid-2">
@@ -20,8 +28,8 @@ export async function renderSettingsView(container) {
         </p>
 
         <form id="source-add-form" class="form-grid" style="margin-bottom: 16px;">
-          <div class="field"><label>${escapeHtml(t("lbl_source_name"))}</label><input name="name" required placeholder="Company Careers" /></div>
-          <div class="field"><label>${escapeHtml(t("lbl_source_url"))}</label><input name="url" type="url" required placeholder="https://..." /></div>
+          <div class="field"><label>${escapeHtml(t("lbl_source_name"))}</label><input name="name" required placeholder="Company Personio / Greenhouse" /></div>
+          <div class="field"><label>${escapeHtml(t("lbl_source_url"))}</label><input name="url" type="url" required placeholder="https://company.jobs.personio.de" /></div>
           <div class="field">
             <label>${escapeHtml(t("lbl_source_type"))}</label>
             <select name="source_type">
@@ -72,52 +80,44 @@ export async function renderSettingsView(container) {
       <div class="md-card">
         <h2 class="title-medium">${escapeHtml(t("models_heading"))}</h2>
         <form id="settings-form" style="display:flex; flex-direction:column; gap:14px;">
-          <div class="form-grid">
-            <div class="field"><label>${escapeHtml(t("lbl_scout_model"))}</label><input name="scout_model" value="${escapeHtml(settings.scout_model || "")}" /></div>
-            <div class="field"><label>${escapeHtml(t("lbl_eval_model"))}</label><input name="evaluator_model" value="${escapeHtml(settings.evaluator_model || "")}" /></div>
-            <div class="field"><label>${escapeHtml(t("lbl_writer_model"))}</label><input name="writer_model" value="${escapeHtml(settings.writer_model || "")}" /></div>
-            <div class="field"><label>${escapeHtml(t("lbl_applier_model"))}</label><input name="applier_model" value="${escapeHtml(settings.applier_model || "")}" /></div>
+          <div class="field">
+            <label>${escapeHtml(t("lbl_search_model"))}</label>
+            <select name="search_model">
+              ${SEARCH_MODELS.map(
+                (m) => `<option value="${escapeHtml(m.id)}" ${selectedModel === m.id ? "selected" : ""}>${escapeHtml(m.label)}</option>`
+              ).join("")}
+            </select>
           </div>
 
           <div class="form-grid">
             <div class="field">
-              <label>${escapeHtml(t("lbl_browser_mode"))}</label>
-              <select name="browser_mode">
-                <option value="chromium" ${(settings.browser_mode || "chromium") === "chromium" ? "selected" : ""}>${escapeHtml(t("browser_chromium"))}</option>
-                <option value="chrome" ${settings.browser_mode === "chrome" ? "selected" : ""}>${escapeHtml(t("browser_chrome"))}</option>
-              </select>
+              <label>${escapeHtml(t("lbl_default_max_age"))}</label>
+              <input name="max_age_days" type="number" min="1" max="30" value="${escapeHtml(settings.max_age_days ?? 2)}" />
             </div>
             <div class="field">
-              <label>${escapeHtml(t("lbl_search_method"))}</label>
-              <select name="search_method">
-                <option value="browser_ai" ${(settings.search_method || "browser_ai") === "browser_ai" ? "selected" : ""}>${escapeHtml(t("search_browser_ai"))}</option>
-                <option value="model_search" ${settings.search_method === "model_search" ? "selected" : ""}>${escapeHtml(t("search_model"))}</option>
-                <option value="browser_direct" ${settings.search_method === "browser_direct" ? "selected" : ""}>${escapeHtml(t("search_browser_direct"))}</option>
-              </select>
+              <label>${escapeHtml(t("lbl_default_max_jobs"))}</label>
+              <input name="max_jobs_default" type="number" min="1" max="50" value="${escapeHtml(settings.max_jobs_default ?? 10)}" />
             </div>
             <div class="field">
-              <label>${escapeHtml(t("lbl_ai_mode_model"))}</label>
-              <select name="ai_mode_model">
-                <option value="4 Neon" ${(settings.ai_mode_model || "4 Neon") === "4 Neon" ? "selected" : ""}>4 Neon</option>
-                <option value="4 Hydrogen" ${settings.ai_mode_model === "4 Hydrogen" ? "selected" : ""}>4 Hydrogen</option>
-                <option value="4 Carbon" ${settings.ai_mode_model === "4 Carbon" ? "selected" : ""}>4 Carbon</option>
-              </select>
+              <label>${escapeHtml(t("lbl_search_country"))}</label>
+              <input name="search_country" value="${escapeHtml(settings.search_country ?? "Germany")}" placeholder="Germany" />
             </div>
           </div>
+
+          <label style="display:flex; align-items:center; gap:10px; font-size:14px; cursor:pointer;">
+            <input type="checkbox" name="only_direct_links" ${settings.only_direct_links ? "checked" : ""} />
+            ${escapeHtml(t("chk_only_direct"))}
+          </label>
 
           <h3 class="title-medium" style="margin: 6px 0 0;">${escapeHtml(t("priorities_heading"))}</h3>
           <div class="form-grid">
-            <div class="field">
-              <label>${escapeHtml(t("prio_freshness"))}</label>
-              <input name="freshness_weight" type="number" min="1" max="10" value="${escapeHtml(priorities.freshness_weight ?? 10)}" />
-            </div>
             <div class="field">
               <label>${escapeHtml(t("prio_direct"))}</label>
               <input name="direct_company_weight" type="number" min="1" max="10" value="${escapeHtml(priorities.direct_company_weight ?? 8)}" />
             </div>
             <div class="field">
               <label>${escapeHtml(t("prio_role"))}</label>
-              <input name="role_fit_weight" type="number" min="1" max="10" value="${escapeHtml(priorities.role_fit_weight ?? 7)}" />
+              <input name="role_fit_weight" type="number" min="1" max="10" value="${escapeHtml(priorities.role_fit_weight ?? 8)}" />
             </div>
             <div class="field">
               <label>${escapeHtml(t("prio_location"))}</label>
@@ -129,20 +129,24 @@ export async function renderSettingsView(container) {
             </div>
           </div>
 
-          <label style="display:flex; align-items:center; gap:10px; font-size:14px;">
-            <input type="checkbox" name="avoid_major_aggregators" ${priorities.avoid_major_aggregators !== false ? "checked" : ""} />
-            ${escapeHtml(t("prio_avoid_agg"))}
-          </label>
-
           <div class="field">
             <label>${escapeHtml(t("lbl_search_queries"))}</label>
-            <textarea name="search_queries">${escapeHtml((settings.search_queries || []).join("\n"))}</textarea>
+            <textarea name="search_queries" placeholder="Content Creator&#10;Junior Social Media Manager">${escapeHtml((settings.search_queries || []).join("\n"))}</textarea>
           </div>
 
-          <label style="display:flex; align-items:center; gap:10px; font-size:14px;">
-            <input type="checkbox" name="auto_submit" ${settings.auto_submit ? "checked" : ""} />
-            ${escapeHtml(t("lbl_auto_submit"))}
-          </label>
+          <div class="field">
+            <label>${escapeHtml(t("lbl_exclude_keywords"))}</label>
+            <input name="exclude_keywords" value="${escapeHtml((settings.exclude_keywords || []).join(", "))}" placeholder="Senior, Lead, Principal, Sales" />
+          </div>
+
+          <div class="field">
+            <label>${escapeHtml(t("lbl_location_aliases"))}</label>
+            <textarea name="location_aliases" style="min-height:80px;" placeholder="münchen=munich, muenchen&#10;deutschland=germany">${escapeHtml(
+              Object.entries(settings.location_aliases || {})
+                .map(([k, vals]) => `${k}=${Array.isArray(vals) ? vals.join(", ") : vals}`)
+                .join("\n")
+            )}</textarea>
+          </div>
 
           <div class="btn-row">
             <button class="btn btn-filled" type="submit">${escapeHtml(t("btn_save_settings"))}</button>
@@ -198,27 +202,45 @@ export async function renderSettingsView(container) {
   document.getElementById("settings-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
+    const aliasMap = {};
+    String(fd.get("location_aliases") || "")
+      .split(/\r?\n/)
+      .map((ln) => ln.trim())
+      .filter(Boolean)
+      .forEach((ln) => {
+        const idx = ln.indexOf("=");
+        if (idx > 0) {
+          const key = ln.slice(0, idx).trim().toLowerCase();
+          const vals = ln
+            .slice(idx + 1)
+            .split(",")
+            .map((v) => v.trim().toLowerCase())
+            .filter(Boolean);
+          if (key && vals.length) aliasMap[key] = vals;
+        }
+      });
+
     const payload = {
-      scout_model: String(fd.get("scout_model") || "").trim(),
-      evaluator_model: String(fd.get("evaluator_model") || "").trim(),
-      writer_model: String(fd.get("writer_model") || "").trim(),
-      applier_model: String(fd.get("applier_model") || "").trim(),
-      browser_mode: String(fd.get("browser_mode") || "chromium"),
-      search_method: String(fd.get("search_method") || "browser_ai"),
-      ai_mode_model: String(fd.get("ai_mode_model") || "4 Neon"),
+      search_model: String(fd.get("search_model") || "gemini-3.5-flash-lite").trim(),
+      max_age_days: Math.min(30, Math.max(1, Number(fd.get("max_age_days") || 2))),
+      max_jobs_default: Math.min(50, Math.max(1, Number(fd.get("max_jobs_default") || 10))),
+      search_country: String(fd.get("search_country") || "Germany").trim(),
+      only_direct_links: fd.get("only_direct_links") === "on",
+      exclude_keywords: String(fd.get("exclude_keywords") || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+      location_aliases: aliasMap,
       search_priorities: {
-        freshness_weight: Number(fd.get("freshness_weight") || 10),
         direct_company_weight: Number(fd.get("direct_company_weight") || 8),
-        role_fit_weight: Number(fd.get("role_fit_weight") || 7),
+        role_fit_weight: Number(fd.get("role_fit_weight") || 8),
         location_weight: Number(fd.get("location_weight") || 6),
         language_fit_weight: Number(fd.get("language_fit_weight") || 5),
-        avoid_major_aggregators: fd.get("avoid_major_aggregators") === "on",
       },
       search_queries: String(fd.get("search_queries") || "")
         .split(/\r?\n/)
         .map((s) => s.trim())
         .filter(Boolean),
-      auto_submit: fd.get("auto_submit") === "on",
     };
     try {
       await apiRequest("/api/settings", { method: "PUT", body: { settings: payload } });

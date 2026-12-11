@@ -8,6 +8,9 @@ from typing import AsyncIterator
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+import truststore
+
+truststore.inject_into_ssl()
 
 from app.api.routes_jobs import router as jobs_router
 from app.api.routes_pipeline import router as pipeline_router
@@ -30,12 +33,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.db = Database(
         settings.db_path,
         settings.csv_path,
-        default_settings={
-            "scout_model": settings.scout_model,
-            "evaluator_model": settings.evaluator_model,
-            "writer_model": settings.writer_model,
-            "applier_model": settings.applier_model,
-        },
+        default_settings={"search_model": settings.search_model},
     )
     app.state.profile_store = ProfileStore(
         profile_path=settings.profile_path,

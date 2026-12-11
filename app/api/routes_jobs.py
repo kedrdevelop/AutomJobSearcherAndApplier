@@ -1,14 +1,12 @@
-"""Jobs CRUD, CSV export, and on-demand temporary Print-to-PDF endpoints."""
+"""Jobs CRUD and CSV export endpoints."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-
-from app.services.pdf_renderer import render_cover_letter_pdf_bytes
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 
@@ -156,36 +154,3 @@ async def delete_job(request: Request, job_id: int) -> dict[str, Any]:
     if not db.delete_job(job_id):
         raise HTTPException(status_code=404, detail="Job not found.")
     return {"deleted": job_id}
-
-
-@router.get("/{job_id}/cover-letter.pdf")
-async def download_cover_letter_pdf(request: Request, job_id: int) -> Response:
-    """Render a temporary cover-letter PDF on demand via Chromium Print-to-PDF."""
-    db = request.app.state.db
-    profile_store = request.app.state.profile_store
-    settings = request.app.state.settings
-
-    job = db.get_job(job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found.")
-    if not (job.get("cover_letter_text") or "").strip():
-        raise HTTPException(status_code=400, detail="Job does not have cover letter text yet.")
-
-    profile = profile_store.load_profile()
-    try:
-        pdf_bytes = await render_cover_letter_pdf_bytes(
-            templates_dir=settings.templates_dir,
-            profile=profile,
-            job=job,
-        )
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(
-            status_code=500,
-            detail=f"Print-to-PDF failed (ensure `playwright install chromium` was run): {exc}",
-        ) from exc
-
-    return Response(
-        content=pdf_bytes,
-        media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="cover_letter_{job_id}.pdf"'},
-    )

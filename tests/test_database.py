@@ -63,41 +63,38 @@ def test_jobs_text_cover_letter_and_csv_export(tmp_path: Path) -> None:
     assert "draft_ready" in csv_content
 
 
-def test_sources_clean_ai_traces_and_cv_only_job_skips_cl(tmp_path: Path) -> None:
-    from app.agent.tools.db_tools import DbTools
-
+def test_sources_clean_ai_traces_and_preserves_double_hyphens(tmp_path: Path) -> None:
     db = Database(tmp_path / "jobs.db", tmp_path / "applications.csv")
     src = db.add_source(name="Studio\u00a0Careers \u2014 DE", url="https://example.com/de", notes="Test\u2026")
     assert src["name"] == "Studio Careers - DE"
     assert src["notes"] == "Test..."
 
-    tools = DbTools(db)
     stepstone_url = (
         "https://www.stepstone.de/stellenangebote--Junior-Content-Manager--14002391-inline.html"
     )
-    saved = tools.save_new_job(
+    job, created = db.upsert_job(
         url=stepstone_url,
         title="Video Editor",
         company="Example Media",
         location="Augsburg",
         posted_at="today",
     )
-    assert saved["created"] is True
-    assert saved["url"] == stepstone_url
-    job_id = saved["job_id"]
-    evaluated = tools.update_job_evaluation(
-        job_id=job_id,
-        fit_score=85,
-        fit_reason="Posted today; direct match for Reels & CapCut in Augsburg.",
-        language="de",
-        needs_cover_letter=False,
-        selected_cv_filename="CV_DE.pdf",
-        posted_at="today",
-        angles=["Short-form video"],
+    assert created is True
+    assert job["url"] == stepstone_url
+    evaluated = db.update_job(
+        job["id"],
+        {
+            "fit_score": 85,
+            "fit_reason": "Posted today; direct match for Reels & CapCut in Augsburg.",
+            "language": "de",
+            "selected_cv_filename": "CV_DE.pdf",
+            "posted_at": "today",
+            "angles": ["Short-form video"],
+            "status": "evaluated",
+        },
     )
     assert evaluated is not None
-    assert evaluated["status"] == "draft_ready"
-    assert evaluated["needs_cover_letter"] is False
+    assert evaluated["status"] == "evaluated"
     assert evaluated["selected_cv_filename"] == "CV_DE.pdf"
     assert evaluated["posted_at"] == "today"
     assert "Posted today" in evaluated["fit_reason"]
@@ -108,7 +105,6 @@ def test_mark_source_checked_and_bulk_job_operations(tmp_path: Path) -> None:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from app.agent.tools.db_tools import DbTools
     from app.api.routes_jobs import router as jobs_router
 
     csv_path = tmp_path / "applications.csv"
@@ -116,7 +112,7 @@ def test_mark_source_checked_and_bulk_job_operations(tmp_path: Path) -> None:
     src = db.add_source(name="Studio DE", url="https://studio.de/karriere")
     assert src["last_checked_at"] is None
 
-    checked = DbTools(db).mark_source_checked(src["id"])
+    checked = db.mark_source_checked(src["id"])
     assert checked is not None
     assert checked["last_checked_at"] is not None
 
@@ -155,3 +151,33 @@ def test_mark_source_checked_and_bulk_job_operations(tmp_path: Path) -> None:
     csv_text = csv_path.read_text(encoding="utf-8-sig")
     assert "Creator 3" in csv_text
     assert "Creator 1" not in csv_text
+
+
+def test_new_discovery_columns_seen_signatures_and_settings_defaults(tmp_path: Path) -> None:
+    db = Database(tmp_path / "jobs.db", tmp_path / "applications.csv")
+    settings = db.get_settings()
+    assert settings["search_model"] == "gemini-3.5-flash-lite"
+    assert settings["max_age_days"] == 2
+    assert settings["only_direct_links"] is False
+    assert "freshness_weight" not in settings["search_priorities"]
+
+    job, created = db.upsert_job(
+        url="https://matter.jobs.personio.de/job/123?utm_source=linkedin",
+        title="Content Creator (m/w/d)",
+        company="Matter GmbH",
+        location="München",
+        posted_at="2026-12-10",
+        is_direct_link=True,
+        source_url="https://www.linkedin.com/jobs/view/999",
+        source_board="linkedin",
+        published_at_iso="2026-12-10T10:00:00+00:00",
+    )
+    assert created is True
+    assert job["is_direct_link"] is True
+    assert job["source_board"] == "linkedin"
+    assert job["published_at_iso"] == "2026-12-10T10:00:00+00:00"
+
+    seen_urls, seen_sigs = db.get_seen_signatures()
+    assert "https://matter.jobs.personio.de/job/123" in seen_urls
+    assert "https://www.linkedin.com/jobs/view/999" in seen_urls
+    assert "mattergmbh|contentcreatormwd" in seen_sigs

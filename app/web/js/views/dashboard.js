@@ -3,10 +3,15 @@ import { t } from "../i18n.js";
 import { escapeHtml } from "../main.js";
 
 export async function renderDashboardView(container, ctx) {
-  const statusData = await apiRequest("/api/pipeline/status");
+  const [statusData, settingsRes] = await Promise.all([
+    apiRequest("/api/pipeline/status"),
+    apiRequest("/api/settings"),
+  ]);
   const counts = statusData.counts || {};
   const runner = statusData.runner || {};
   const runs = statusData.runs || [];
+  const settings = settingsRes.settings || {};
+  const latestRun = runs[0] || null;
 
   container.innerHTML = `
     <div class="grid-kpi">
@@ -19,20 +24,12 @@ export async function renderDashboardView(container, ctx) {
         <div class="kpi-value">${counts.evaluated ?? 0}</div>
       </div>
       <div class="md-card-tonal">
-        <div class="body-medium muted">${escapeHtml(t("kpi_drafts"))}</div>
-        <div class="kpi-value">${counts.draft_ready ?? 0}</div>
-      </div>
-      <div class="md-card-tonal">
-        <div class="body-medium muted">${escapeHtml(t("kpi_approved"))}</div>
-        <div class="kpi-value">${counts.approved ?? 0}</div>
-      </div>
-      <div class="md-card-tonal">
         <div class="body-medium muted">${escapeHtml(t("kpi_applied"))}</div>
         <div class="kpi-value">${counts.applied ?? 0}</div>
       </div>
       <div class="md-card-tonal">
-        <div class="body-medium muted">${escapeHtml(t("kpi_manual"))}</div>
-        <div class="kpi-value">${counts.needs_manual ?? 0}</div>
+        <div class="body-medium muted">${escapeHtml(t("kpi_skipped"))}</div>
+        <div class="kpi-value">${counts.skipped ?? 0}</div>
       </div>
     </div>
 
@@ -47,13 +44,9 @@ export async function renderDashboardView(container, ctx) {
             <span class="material-symbols-outlined">travel_explore</span>
             ${escapeHtml(t("btn_run_discover"))}
           </button>
-          <button id="btn-run-write-cl" class="btn btn-tonal" ${runner.running ? "disabled" : ""} type="button">
-            <span class="material-symbols-outlined">edit_document</span>
-            ${escapeHtml(t("btn_run_write_cl", { count: counts.evaluated ?? 0 }))}
-          </button>
-          <button id="btn-run-apply" class="btn btn-tonal" ${runner.running ? "disabled" : ""} type="button">
-            <span class="material-symbols-outlined">send</span>
-            ${escapeHtml(t("btn_run_apply", { count: counts.approved ?? 0 }))}
+          <button id="btn-open-jobs-view" class="btn btn-tonal" type="button">
+            <span class="material-symbols-outlined">list_alt</span>
+            ${escapeHtml(t("btn_open_jobs"))}
           </button>
           <a class="btn btn-outlined" href="/api/jobs/export.csv" download="applications.csv">
             <span class="material-symbols-outlined">download</span>
@@ -61,10 +54,21 @@ export async function renderDashboardView(container, ctx) {
           </a>
         </div>
 
-        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:16px; margin-top: 14px;">
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:16px; margin-top: 16px;">
+          <label style="display:flex; align-items:center; gap:8px; font-size:13.5px; color: var(--md-sys-color-on-surface-variant);">
+            ${escapeHtml(t("lbl_max_age_days"))}
+            <input id="input-max-age-days" type="number" min="1" max="30" value="${escapeHtml(settings.max_age_days ?? 2)}" style="width:72px; padding:6px 10px; border-radius:8px; border:1px solid var(--md-sys-color-outline); background:var(--md-sys-color-surface-container-highest); color:var(--md-sys-color-on-surface); font:inherit;" />
+          </label>
           <label style="display:flex; align-items:center; gap:8px; font-size:13.5px; color: var(--md-sys-color-on-surface-variant);">
             ${escapeHtml(t("lbl_max_jobs"))}
-            <input id="input-max-jobs" type="number" min="1" max="50" value="5" style="width:72px; padding:6px 10px; border-radius:8px; border:1px solid var(--md-sys-color-outline); background:var(--md-sys-color-surface-container-highest); color:var(--md-sys-color-on-surface); font:inherit;" />
+            <input id="input-max-jobs" type="number" min="1" max="50" value="${escapeHtml(settings.max_jobs_default ?? 10)}" style="width:72px; padding:6px 10px; border-radius:8px; border:1px solid var(--md-sys-color-outline); background:var(--md-sys-color-surface-container-highest); color:var(--md-sys-color-on-surface); font:inherit;" />
+          </label>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:10px; margin-top: 14px;">
+          <label style="display:flex; align-items:center; gap:10px; font-size:13.5px; color: var(--md-sys-color-on-surface-variant); cursor: pointer;">
+            <input type="checkbox" id="chk-direct-only" ${settings.only_direct_links ? "checked" : ""} />
+            ${escapeHtml(t("chk_only_direct"))}
           </label>
           <label style="display:flex; align-items:center; gap:10px; font-size:13.5px; color: var(--md-sys-color-on-surface-variant); cursor: pointer;">
             <input type="checkbox" id="chk-sources-only" />
@@ -72,7 +76,16 @@ export async function renderDashboardView(container, ctx) {
           </label>
         </div>
 
-        <h3 class="title-medium" style="margin-top: 24px;">${escapeHtml(t("recent_runs"))}</h3>
+        ${
+          latestRun && latestRun.summary
+            ? `<div class="md-card-tonal" style="margin-top: 18px; padding: 14px 16px;">
+                <div style="font-size:12px; text-transform:uppercase; letter-spacing:0.04em;" class="muted">${escapeHtml(t("latest_result"))} (${escapeHtml(latestRun.status)})</div>
+                <div class="body-medium" style="margin-top:4px; font-weight:500;">${escapeHtml(latestRun.summary)}</div>
+              </div>`
+            : ""
+        }
+
+        <h3 class="title-medium" style="margin-top: 22px;">${escapeHtml(t("recent_runs"))}</h3>
         <div class="table-wrap">
           <table class="md-table">
             <thead>
@@ -110,35 +123,24 @@ export async function renderDashboardView(container, ctx) {
     </div>
   `;
 
+  document.getElementById("btn-open-jobs-view").addEventListener("click", () => {
+    ctx.switchView("jobs");
+  });
+
   document.getElementById("btn-run-discover").addEventListener("click", async () => {
     const sourcesOnly = document.getElementById("chk-sources-only")?.checked;
-    const rawLimit = Number(document.getElementById("input-max-jobs")?.value || 5);
-    const max_jobs = Math.min(50, Math.max(1, Number.isFinite(rawLimit) ? rawLimit : 5));
+    const onlyDirectLinks = Boolean(document.getElementById("chk-direct-only")?.checked);
+    const rawLimit = Number(document.getElementById("input-max-jobs")?.value || 10);
+    const rawDays = Number(document.getElementById("input-max-age-days")?.value || 2);
+    const max_jobs = Math.min(50, Math.max(1, Number.isFinite(rawLimit) ? rawLimit : 10));
+    const max_age_days = Math.min(30, Math.max(1, Number.isFinite(rawDays) ? rawDays : 2));
     const mode = sourcesOnly ? "sources_only" : "auto";
     try {
       await apiRequest("/api/pipeline/discover", {
         method: "POST",
-        body: { mode, max_jobs },
+        body: { mode, max_jobs, max_age_days, only_direct_links: onlyDirectLinks },
       });
       showSnackbar(t("snack_discover_started"));
-    } catch (err) {
-      showSnackbar(err.message);
-    }
-  });
-
-  document.getElementById("btn-run-write-cl").addEventListener("click", async () => {
-    try {
-      await apiRequest("/api/pipeline/write-cl", { method: "POST", body: {} });
-      showSnackbar(t("snack_write_cl_started"));
-    } catch (err) {
-      showSnackbar(err.message);
-    }
-  });
-
-  document.getElementById("btn-run-apply").addEventListener("click", async () => {
-    try {
-      await apiRequest("/api/pipeline/apply", { method: "POST", body: {} });
-      showSnackbar(t("snack_apply_started"));
     } catch (err) {
       showSnackbar(err.message);
     }

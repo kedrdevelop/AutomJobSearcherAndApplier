@@ -1,16 +1,72 @@
 [
   {
-    "name": "Example Company Careers",
-    "url": "https://example.com/careers",
+    "name": "Mawave Marketing GmbH (Personio)",
+    "url": "https://mawave-marketing-gmbh.jobs.personio.de",
     "source_type": "career_page",
     "enabled": true,
-    "notes": "Replace with real company career pages or ATS boards."
+    "notes": "Munich / Remote Social Media & Performance Marketing agency (Personio XML)"
   },
   {
-    "name": "Example ATS Board",
-    "url": "https://jobs.example.org/",
-    "source_type": "job_board",
-    "enabled": false,
-    "notes": "Toggle enabled=true in Settings when configured."
+    "name": "LOBECO GmbH (Personio)",
+    "url": "https://lobeco-gmbh.jobs.personio.de",
+    "source_type": "career_page",
+    "enabled": true,
+    "notes": "Munich Social Media & Digital Communications agency (Personio XML)"
+  },
+  {
+    "name": "New Flag GmbH (Personio)",
+    "url": "https://newflag.jobs.personio.de",
+    "source_type": "career_page",
+    "enabled": true,
+    "notes": "Munich Beauty & Lifestyle brand marketing (Personio XML)"
+  },
+  {
+    "name": "Slash.digital GmbH (Personio)",
+    "url": "https://slash-digital.jobs.personio.de",
+    "source_type": "career_page",
+    "enabled": true,
+    "notes": "Munich Social Media & Content Creation agency (Personio XML)"
+  },
+  {
+    "name": "bedrop (Personio)",
+    "url": "https://bedrop.jobs.personio.de",
+    "source_type": "career_page",
+    "enabled": true,
+    "notes": "Remote Germany TikTok & Social Media roles (Personio XML)"
+  },
+  {
+    "name": "StoryBox (Personio)",
+    "url": "https://storybox.jobs.personio.de",
+    "source_type": "career_page",
+    "enabled": true,
+    "notes": "Munich B2B Video Creation platform (Personio XML)"
+  },
+  {
+    "name": "Apaleo (Greenhouse)",
+    "url": "https://boards.greenhouse.io/apaleo",
+    "source_type": "career_page",
+    "enabled": true,
+    "notes": "Munich SaaS company (Greenhouse JSON API)"
+  },
+  {
+    "name": "Celonis (Greenhouse)",
+    "url": "https://boards.greenhouse.io/celonis",
+    "source_type": "career_page",
+    "enabled": true,
+    "notes": "Munich tech HQ (Greenhouse JSON API)"
+  },
+  {
+    "name": "Tacto (Ashby)",
+    "url": "https://jobs.ashbyhq.com/tacto",
+    "source_type": "career_page",
+    "enabled": true,
+    "notes": "Munich startup (Ashby JSON API)"
+  },
+  {
+    "name": "Langdock (Ashby)",
+    "url": "https://jobs.ashbyhq.com/langdock",
+    "source_type": "career_page",
+    "enabled": true,
+    "notes": "Berlin / Remote AI startup (Ashby JSON API)"
   }
 ]

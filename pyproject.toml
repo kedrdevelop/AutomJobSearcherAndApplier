@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "autom-job-searcher"
-version = "0.1.0"
-description = "Local AI-assisted job search, evaluation, and application cabinet built with Google ADK, local browser-use, and FastAPI."
+version = "0.2.0"
+description = "Fast hybrid fresh-job discovery cabinet with strict date filtering, direct link resolution, and Gemini batch ranking."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -17,11 +17,9 @@ dependencies = [
     "python-multipart>=0.0.9",
     "httpx>=0.27.0",
     "beautifulsoup4>=4.12.0",
-    "jinja2>=3.1.4",
-    "google-adk>=1.0.0",
-    "browser-use>=0.1.40",
-    "playwright>=1.48.0",
-    "apscheduler>=3.10.4",
+    "truststore>=1.0.0",
+    "python-jobspy>=1.1.75",
+    "google-genai>=1.0.0",
 ]
 
 [project.optional-dependencies]

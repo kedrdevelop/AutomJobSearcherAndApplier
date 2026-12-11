@@ -26,19 +26,14 @@ class Settings(BaseSettings):
     app_reload: bool = True
     log_level: str = "INFO"
 
-    scout_model: str = "gemini-3.5-flash-lite"
-    evaluator_model: str = "gemini-3.5-flash-lite"
-    writer_model: str = "gemini-3.8-flash"
-    applier_model: str = "gemini-3.5-flash-lite"
+    search_model: str = "gemini-3.5-flash-lite"
 
     base_dir: Path = BASE_DIR
     data_dir: Path = BASE_DIR / "data"
     cv_dir: Path = BASE_DIR / "data" / "cv"
-    browser_profile_dir: Path = BASE_DIR / "data" / "browser_profile"
     db_path: Path = BASE_DIR / "data" / "jobs.db"
     csv_path: Path = BASE_DIR / "data" / "applications.csv"
     profile_path: Path = BASE_DIR / "data" / "profile.yaml"
-    templates_dir: Path = BASE_DIR / "app" / "templates"
     web_dir: Path = BASE_DIR / "app" / "web"
     examples_dir: Path = BASE_DIR / "examples"
 
@@ -46,7 +41,6 @@ class Settings(BaseSettings):
         """Create local runtime data directories if they do not exist."""
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.cv_dir.mkdir(parents=True, exist_ok=True)
-        self.browser_profile_dir.mkdir(parents=True, exist_ok=True)
 
 
 @lru_cache(maxsize=1)

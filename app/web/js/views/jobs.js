@@ -62,18 +62,14 @@ export async function renderJobsView(container) {
                 <button id="btn-clear-selection" class="btn btn-text" type="button">${escapeHtml(t("btn_clear_selection"))}</button>
               </div>
               <div class="btn-row">
-                <button id="btn-bulk-approve" class="btn btn-tonal" type="button">
-                  <span class="material-symbols-outlined">check_circle</span>
-                  ${escapeHtml(t("btn_bulk_approve"))}
+                <button id="btn-bulk-found" class="btn btn-tonal" type="button">
+                  <span class="material-symbols-outlined">travel_explore</span>
+                  ${escapeHtml(t("btn_mark_found"))}
                 </button>
-                <select id="bulk-status-select" style="height:40px; border-radius:20px; padding:0 12px; border:1px solid var(--md-sys-color-outline); background:var(--md-sys-color-surface-container-highest); color:var(--md-sys-color-on-surface);">
-                  ${Object.entries(statusLabels)
-                    .map(([key, label]) => `<option value="${key}">${escapeHtml(label)}</option>`)
-                    .join("")}
-                </select>
-                <button id="btn-apply-status" class="btn btn-outlined" type="button">${escapeHtml(t("btn_apply_status"))}</button>
-                <button id="btn-bulk-write-cl" class="btn btn-tonal" type="button">${escapeHtml(t("btn_bulk_write_cl"))}</button>
-                <button id="btn-bulk-apply" class="btn btn-filled" type="button">${escapeHtml(t("btn_bulk_apply"))}</button>
+                <button id="btn-bulk-applied" class="btn btn-filled" type="button">
+                  <span class="material-symbols-outlined">done_all</span>
+                  ${escapeHtml(t("btn_mark_applied"))}
+                </button>
                 <button id="btn-bulk-delete" class="btn btn-danger" type="button">
                   <span class="material-symbols-outlined">delete</span>
                   ${escapeHtml(t("btn_bulk_delete"))}
@@ -107,8 +103,15 @@ export async function renderJobsView(container) {
                         const reasonText =
                           job.fit_reason ||
                           (job.dealbreakers?.length ? job.dealbreakers.join("; ") : "-");
+                        const isDirect = job.is_direct_link !== false;
+                        const linkBadge = isDirect
+                          ? `<span class="status-chip status-approved">${escapeHtml(t("badge_direct_link"))}</span>`
+                          : `<span class="status-chip">${escapeHtml(t("badge_aggregator"))}</span>`;
+                        const boardBadge = job.source_board
+                          ? `<span class="status-chip">${escapeHtml(job.source_board)}</span>`
+                          : "";
                         const postedChip = job.posted_at
-                          ? `<div><span class="status-chip" style="margin-bottom:4px;">${escapeHtml(job.posted_at)}</span></div>`
+                          ? `<span class="status-chip">${escapeHtml(job.posted_at)}</span>`
                           : "";
                         const scoreLabel = job.fit_score != null ? ` (${job.fit_score})` : "";
                         return `<tr class="${isSelected ? "row-selected" : ""}">
@@ -117,16 +120,23 @@ export async function renderJobsView(container) {
                           </td>
                           <td>
                             <div style="font-weight:500;">${escapeHtml(job.title)}${escapeHtml(scoreLabel)}</div>
-                            <a href="${escapeHtml(job.url)}" target="_blank" rel="noopener" class="body-medium muted">${escapeHtml(t("open_source"))}</a>
+                            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:6px;">
+                              ${linkBadge}
+                              ${boardBadge}
+                              <a href="${escapeHtml(job.url)}" target="_blank" rel="noopener" class="body-medium" style="font-weight:500;">${escapeHtml(t("open_vacancy"))}</a>
+                            </div>
                           </td>
-                          <td>${escapeHtml(job.company || "-")}</td>
-                          <td style="max-width:340px;">${postedChip}<div class="body-medium">${escapeHtml(reasonText)}</div></td>
+                          <td>${escapeHtml(job.company || "-")}<div class="body-medium muted">${escapeHtml(job.location || "")}</div></td>
+                          <td style="max-width:360px;">
+                            ${postedChip ? `<div style="margin-bottom:4px;">${postedChip}</div>` : ""}
+                            <div class="body-medium">${escapeHtml(reasonText)}</div>
+                          </td>
                           <td><span class="status-chip status-${escapeHtml(job.status)}">${escapeHtml(statusLabels[job.status] || job.status)}</span></td>
                           <td>
                             <div class="btn-row" style="flex-wrap:nowrap;">
                               <button class="btn btn-text btn-open-job" data-id="${job.id}" type="button">${escapeHtml(t("open"))}</button>
-                              <button class="icon-btn btn-row-approve" data-id="${job.id}" type="button" title="${escapeHtml(t("btn_bulk_approve"))}">
-                                <span class="material-symbols-outlined">check_circle</span>
+                              <button class="icon-btn btn-row-applied" data-id="${job.id}" type="button" title="${escapeHtml(t("btn_mark_applied"))}">
+                                <span class="material-symbols-outlined">done_all</span>
                               </button>
                               <button class="icon-btn btn-row-delete" data-id="${job.id}" type="button" style="color: var(--md-sys-color-error);" title="${escapeHtml(t("delete"))}">
                                 <span class="material-symbols-outlined">delete</span>
@@ -185,31 +195,8 @@ export async function renderJobsView(container) {
         }
       };
 
-      document.getElementById("btn-bulk-approve").addEventListener("click", () => runBulkStatus("approved"));
-      document.getElementById("btn-apply-status").addEventListener("click", () => {
-        const nextStatus = document.getElementById("bulk-status-select").value;
-        runBulkStatus(nextStatus);
-      });
-
-      document.getElementById("btn-bulk-write-cl").addEventListener("click", async () => {
-        try {
-          const ids = [...selectedIds];
-          await apiRequest("/api/pipeline/write-cl", { method: "POST", body: { job_ids: ids } });
-          showSnackbar(t("snack_bulk_write_cl", { count: ids.length }));
-        } catch (err) {
-          showSnackbar(err.message);
-        }
-      });
-
-      document.getElementById("btn-bulk-apply").addEventListener("click", async () => {
-        try {
-          const ids = [...selectedIds];
-          await apiRequest("/api/pipeline/apply", { method: "POST", body: { job_ids: ids } });
-          showSnackbar(t("snack_bulk_apply", { count: ids.length }));
-        } catch (err) {
-          showSnackbar(err.message);
-        }
-      });
+      document.getElementById("btn-bulk-found").addEventListener("click", () => runBulkStatus("evaluated"));
+      document.getElementById("btn-bulk-applied").addEventListener("click", () => runBulkStatus("applied"));
 
       document.getElementById("btn-bulk-delete").addEventListener("click", async () => {
         const ids = [...selectedIds];
@@ -256,12 +243,12 @@ export async function renderJobsView(container) {
       btn.addEventListener("click", () => openJobDrawer(Number(btn.dataset.id), loadAndDraw));
     });
 
-    container.querySelectorAll(".btn-row-approve").forEach((btn) => {
+    container.querySelectorAll(".btn-row-applied").forEach((btn) => {
       btn.addEventListener("click", async () => {
         try {
           await apiRequest(`/api/jobs/${Number(btn.dataset.id)}`, {
             method: "PATCH",
-            body: { status: "approved" },
+            body: { status: "applied" },
           });
           showSnackbar(t("snack_bulk_updated", { count: 1 }));
           await loadAndDraw();
@@ -300,7 +287,7 @@ async function openJobDrawer(jobId, onUpdated) {
   const backdrop = document.getElementById("job-drawer-backdrop");
   document.getElementById("drawer-job-title").textContent = job.title;
   document.getElementById("drawer-job-meta").textContent =
-    `${job.company || t("no_company")} | ${job.posted_at || "-"} | ${job.language || "-"} | Fit: ${job.fit_score ?? "-"}`;
+    `${job.company || t("no_company")} | ${job.posted_at || "-"} | ${job.source_board || "-"} | Fit: ${job.fit_score ?? "-"}`;
 
   const body = document.getElementById("drawer-body");
   body.innerHTML = `
@@ -322,7 +309,7 @@ async function openJobDrawer(jobId, onUpdated) {
       </div>
       <div class="field">
         <label>${escapeHtml(t("drawer_posted_at"))}</label>
-        <input id="drawer-posted-at" value="${escapeHtml(job.posted_at || "")}" placeholder="today / 2 days ago" />
+        <input id="drawer-posted-at" value="${escapeHtml(job.posted_at || "")}" placeholder="2026-12-10" />
       </div>
       <div class="field">
         <label>${escapeHtml(t("drawer_selected_cv"))}</label>
@@ -345,59 +332,24 @@ async function openJobDrawer(jobId, onUpdated) {
 
     <div class="field">
       <label>${escapeHtml(t("drawer_fit_reason"))}</label>
-      <textarea id="drawer-fit-reason" style="min-height:70px;">${escapeHtml(job.fit_reason || "")}</textarea>
-    </div>
-
-    <label style="display:flex; align-items:center; gap:10px; font-size:14px;">
-      <input type="checkbox" id="drawer-needs-cl" ${job.needs_cover_letter !== false ? "checked" : ""} />
-      ${escapeHtml(t("drawer_needs_cl"))}
-    </label>
-
-    <div class="field">
-      <label>${escapeHtml(t("drawer_short_msg"))}</label>
-      <textarea id="drawer-short-message" style="min-height:80px;">${escapeHtml(job.short_message || "")}</textarea>
-      <div class="btn-row">
-        <button id="btn-copy-short" class="btn btn-text" type="button">${escapeHtml(t("drawer_copy_text"))}</button>
-      </div>
-    </div>
-
-    <div class="field">
-      <label>${escapeHtml(t("drawer_cover_letter"))}</label>
-      <textarea id="drawer-cover-letter" style="min-height:220px;">${escapeHtml(job.cover_letter_text || "")}</textarea>
-      <div class="btn-row">
-        <button id="btn-copy-letter" class="btn btn-text" type="button">${escapeHtml(t("drawer_copy_cl"))}</button>
-        <a class="btn btn-outlined" href="/api/jobs/${job.id}/cover-letter.pdf" target="_blank" rel="noopener">
-          <span class="material-symbols-outlined">picture_as_pdf</span>
-          ${escapeHtml(t("drawer_print_pdf"))}
-        </a>
-      </div>
+      <textarea id="drawer-fit-reason" style="min-height:80px;">${escapeHtml(job.fit_reason || "")}</textarea>
     </div>
 
     <div class="field">
       <label>${escapeHtml(t("drawer_notes"))}</label>
-      <textarea id="drawer-notes" style="min-height:70px;">${escapeHtml(job.notes || "")}</textarea>
+      <textarea id="drawer-notes" style="min-height:80px;">${escapeHtml(job.notes || "")}</textarea>
     </div>
 
     <div class="btn-row" style="justify-content: space-between; margin-top: 8px;">
       <div class="btn-row">
         <button id="btn-save-job" class="btn btn-filled" type="button">${escapeHtml(t("save"))}</button>
-        <button id="btn-apply-single" class="btn btn-tonal" type="button">${escapeHtml(t("drawer_open_browser"))}</button>
+        <a class="btn btn-tonal" href="${escapeHtml(job.url)}" target="_blank" rel="noopener">${escapeHtml(t("open_vacancy"))}</a>
       </div>
       <button id="btn-delete-job" class="btn btn-text" style="color: var(--md-sys-color-error);" type="button">${escapeHtml(t("delete"))}</button>
     </div>
   `;
 
   backdrop.classList.remove("hidden");
-
-  document.getElementById("btn-copy-short").addEventListener("click", async () => {
-    await navigator.clipboard.writeText(document.getElementById("drawer-short-message").value);
-    showSnackbar(t("snack_copied_short"));
-  });
-
-  document.getElementById("btn-copy-letter").addEventListener("click", async () => {
-    await navigator.clipboard.writeText(document.getElementById("drawer-cover-letter").value);
-    showSnackbar(t("snack_copied_cl"));
-  });
 
   document.getElementById("btn-save-job").addEventListener("click", async () => {
     try {
@@ -410,23 +362,11 @@ async function openJobDrawer(jobId, onUpdated) {
           posted_at: document.getElementById("drawer-posted-at").value,
           fit_reason: document.getElementById("drawer-fit-reason").value,
           selected_cv_filename: document.getElementById("drawer-selected-cv").value,
-          needs_cover_letter: document.getElementById("drawer-needs-cl").checked,
-          short_message: document.getElementById("drawer-short-message").value,
-          cover_letter_text: document.getElementById("drawer-cover-letter").value,
           notes: document.getElementById("drawer-notes").value,
         },
       });
       showSnackbar(t("snack_job_saved"));
       await onUpdated();
-    } catch (err) {
-      showSnackbar(err.message);
-    }
-  });
-
-  document.getElementById("btn-apply-single").addEventListener("click", async () => {
-    try {
-      await apiRequest("/api/pipeline/apply", { method: "POST", body: { job_ids: [job.id] } });
-      showSnackbar(t("snack_single_apply"));
     } catch (err) {
       showSnackbar(err.message);
     }

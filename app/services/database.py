@@ -6,8 +6,10 @@ import csv
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import re
 import sqlite3
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from app.services.text_cleaner import clean_ai_text, clean_ai_url
 
@@ -22,28 +24,53 @@ JOB_STATUSES = {
 }
 
 DEFAULT_SEARCH_PRIORITIES: dict[str, Any] = {
-    "freshness_weight": 10,
     "direct_company_weight": 8,
-    "role_fit_weight": 7,
+    "role_fit_weight": 8,
     "location_weight": 6,
     "language_fit_weight": 5,
-    "avoid_major_aggregators": True,
 }
 
 DEFAULT_SETTINGS: dict[str, Any] = {
-    "scout_model": "gemini-3.5-flash-lite",
-    "evaluator_model": "gemini-3.5-flash-lite",
-    "writer_model": "gemini-3.8-flash",
-    "applier_model": "gemini-3.5-flash-lite",
-    "browser_mode": "chromium",
-    "search_method": "browser_ai",
-    "ai_mode_model": "4 Neon",
+    "search_model": "gemini-3.5-flash-lite",
+    "max_age_days": 2,
+    "only_direct_links": False,
+    "max_jobs_default": 10,
+    "search_country": "Germany",
+    "exclude_keywords": [],
+    "location_aliases": {
+        "münchen": ["munich", "muenchen"],
+        "deutschland": ["germany"],
+    },
     "search_priorities": dict(DEFAULT_SEARCH_PRIORITIES),
     "search_queries": [],
-    "auto_submit": False,
-    "scheduler_enabled": False,
-    "scheduler_interval_hours": 24,
 }
+
+
+def canonicalize_url(url: str) -> str:
+    """Normalize a job URL by stripping tracking query parameters while keeping IDs and `--` hyphens."""
+    cleaned = clean_ai_url(url)
+    if not cleaned:
+        return ""
+    parsed = urlparse(cleaned)
+    if not parsed.scheme or not parsed.netloc:
+        return cleaned
+    drop_prefixes = ("utm_", "fbclid", "gclid", "trk", "refid", "trackingid")
+    kept_query = [
+        (k, v)
+        for k, v in parse_qsl(parsed.query, keep_blank_values=True)
+        if not k.lower().startswith(drop_prefixes)
+    ]
+    path = parsed.path.rstrip("/") or "/"
+    return urlunparse(
+        (
+            parsed.scheme.lower(),
+            parsed.netloc.lower(),
+            path,
+            "",
+            urlencode(kept_query, doseq=True),
+            "",
+        )
+    )
 
 
 def _utc_now() -> str:
@@ -145,6 +172,18 @@ class Database:
                 conn.execute("ALTER TABLE jobs ADD COLUMN fit_reason TEXT DEFAULT ''")
             if "posted_at" not in existing_cols:
                 conn.execute("ALTER TABLE jobs ADD COLUMN posted_at TEXT DEFAULT ''")
+            if "is_direct_link" not in existing_cols:
+                conn.execute(
+                    "ALTER TABLE jobs ADD COLUMN is_direct_link INTEGER NOT NULL DEFAULT 1"
+                )
+            if "source_url" not in existing_cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN source_url TEXT DEFAULT ''")
+            if "source_board" not in existing_cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN source_board TEXT DEFAULT ''")
+            if "published_at_iso" not in existing_cols:
+                conn.execute(
+                    "ALTER TABLE jobs ADD COLUMN published_at_iso TEXT DEFAULT ''"
+                )
             for key, value in self._defaults.items():
                 conn.execute(
                     "INSERT OR IGNORE INTO settings (key, value_json) VALUES (?, ?)",
@@ -279,6 +318,10 @@ class Database:
         data["selected_cv_filename"] = data.get("selected_cv_filename") or ""
         data["fit_reason"] = data.get("fit_reason") or ""
         data["posted_at"] = data.get("posted_at") or ""
+        data["is_direct_link"] = bool(data.get("is_direct_link", 1))
+        data["source_url"] = data.get("source_url") or ""
+        data["source_board"] = data.get("source_board") or ""
+        data["published_at_iso"] = data.get("published_at_iso") or ""
         return data
 
     def list_jobs(self, status: str | None = None) -> list[dict[str, Any]]:
@@ -301,6 +344,25 @@ class Database:
             row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
         return self._row_to_job(row) if row else None
 
+    def get_seen_signatures(self) -> tuple[set[str], set[str]]:
+        """Return canonicalized seen URLs and normalized `company|title` keys from SQLite."""
+        seen_urls: set[str] = set()
+        seen_signatures: set[str] = set()
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT url, source_url, company, title FROM jobs"
+            ).fetchall()
+        for row in rows:
+            for raw in (row["url"], row["source_url"]):
+                canon = canonicalize_url(str(raw or ""))
+                if canon:
+                    seen_urls.add(canon)
+            comp = re.sub(r"[^a-z0-9]+", "", str(row["company"] or "").lower())
+            ttl = re.sub(r"[^a-z0-9]+", "", str(row["title"] or "").lower())
+            if comp and ttl:
+                seen_signatures.add(f"{comp}|{ttl}")
+        return seen_urls, seen_signatures
+
     def upsert_job(
         self,
         url: str,
@@ -311,11 +373,16 @@ class Database:
         description: str = "",
         posted_at: str = "",
         source_id: int | None = None,
+        is_direct_link: bool = True,
+        source_url: str = "",
+        source_board: str = "",
+        published_at_iso: str = "",
     ) -> tuple[dict[str, Any], bool]:
         """Insert a job if URL is unseen; return (job_dict, created_flag)."""
         clean_url = clean_ai_url(url)
         if not clean_url:
             raise ValueError("Job URL cannot be empty")
+        clean_source_url = clean_ai_url(source_url) if source_url else ""
         now = _utc_now()
         with self._connect() as conn:
             existing = conn.execute("SELECT * FROM jobs WHERE url = ?", (clean_url,)).fetchone()
@@ -326,8 +393,9 @@ class Database:
                 """
                 INSERT INTO jobs (
                     url, title, company, location, language, description, posted_at,
+                    is_direct_link, source_url, source_board, published_at_iso,
                     status, source_id, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)
                 """,
                 (
                     clean_url,
@@ -337,6 +405,10 @@ class Database:
                     language.strip(),
                     clean_ai_text(description.strip()),
                     clean_ai_text(posted_at.strip()),
+                    1 if is_direct_link else 0,
+                    clean_source_url,
+                    clean_ai_text(source_board.strip()),
+                    clean_ai_text(published_at_iso.strip()),
                     source_id,
                     now,
                     now,
@@ -365,6 +437,10 @@ class Database:
             updates.append("url = ?")
             params.append(clean_url)
 
+        if "source_url" in fields and fields["source_url"] is not None:
+            updates.append("source_url = ?")
+            params.append(clean_ai_url(str(fields["source_url"]).strip()))
+
         for plain_field in (
             "title",
             "company",
@@ -375,10 +451,16 @@ class Database:
             "selected_cv_filename",
             "fit_reason",
             "posted_at",
+            "source_board",
+            "published_at_iso",
         ):
             if plain_field in fields and fields[plain_field] is not None:
                 updates.append(f"{plain_field} = ?")
                 params.append(clean_ai_text(str(fields[plain_field])))
+
+        if "is_direct_link" in fields and fields["is_direct_link"] is not None:
+            updates.append("is_direct_link = ?")
+            params.append(1 if fields["is_direct_link"] else 0)
 
         if "needs_cover_letter" in fields and fields["needs_cover_letter"] is not None:
             updates.append("needs_cover_letter = ?")
@@ -494,6 +576,9 @@ class Database:
             "fit_score",
             "fit_reason",
             "posted_at",
+            "published_at_iso",
+            "is_direct_link",
+            "source_board",
             "title",
             "company",
             "location",
@@ -501,6 +586,7 @@ class Database:
             "selected_cv_filename",
             "needs_cover_letter",
             "url",
+            "source_url",
             "updated_at",
         ]
         with out_path.open("w", newline="", encoding="utf-8-sig") as handle:

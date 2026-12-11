@@ -72,7 +72,8 @@ async def update_ui_settings(request: Request, payload: dict[str, Any]) -> dict[
 
     if isinstance(raw_api_key, str) and raw_api_key.strip():
         new_key = raw_api_key.strip()
-        env_path = app_settings.base_dir / ".env"
+        env_path = app_settings.env_path
+        env_path.parent.mkdir(parents=True, exist_ok=True)
         _write_env_key(env_path, "GOOGLE_API_KEY", new_key)
         os.environ["GOOGLE_API_KEY"] = new_key
         app_settings.google_api_key = new_key

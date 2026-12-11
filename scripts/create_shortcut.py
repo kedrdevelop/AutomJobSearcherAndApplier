@@ -99,7 +99,7 @@ def create_windows_desktop_shortcut(icon_path: Path) -> Path:
         "$ws = New-Object -ComObject WScript.Shell; "
         f"$sc = $ws.CreateShortcut('{str(shortcut_path).replace(chr(39), chr(39)*2)}'); "
         f"$sc.TargetPath = '{str(target_exe).replace(chr(39), chr(39)*2)}'; "
-        "$sc.Arguments = 'scripts\\launch.py'; "
+        "$sc.Arguments = 'run.py --tray'; "
         f"$sc.WorkingDirectory = '{str(ROOT_DIR).replace(chr(39), chr(39)*2)}'; "
         f"$sc.IconLocation = '{str(icon_path).replace(chr(39), chr(39)*2)},0'; "
         "$sc.Description = 'AutomJobSearcher — Fast Fresh-Job Discovery'; "

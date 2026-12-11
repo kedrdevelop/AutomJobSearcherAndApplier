@@ -220,3 +220,27 @@ def test_settings_api_key_masked_and_persisted_to_env(tmp_path: Path, monkeypatc
     assert res_put2.status_code == 200
     assert res_put2.json()["api_key_configured"] is True
     assert res_put2.json()["settings"]["max_age_days"] == 4
+
+
+def test_frozen_bundle_and_data_root_resolution(tmp_path: Path, monkeypatch) -> None:
+    import sys
+    from app import config as cfg
+
+    fake_meipass = tmp_path / "_MEIPASS"
+    fake_exe_dir = tmp_path / "dist_app"
+    fake_exe_dir.mkdir(parents=True)
+    fake_exe = fake_exe_dir / "AutomJobSearcher.exe"
+    fake_local_app_data = tmp_path / "LocalAppData"
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(fake_meipass), raising=False)
+    monkeypatch.setattr(sys, "executable", str(fake_exe))
+    monkeypatch.setenv("LOCALAPPDATA", str(fake_local_app_data))
+
+    assert cfg.is_frozen() is True
+    assert cfg.resolve_bundle_dir() == fake_meipass
+    assert cfg.resolve_data_root() == fake_local_app_data / "AutomJobSearcher"
+
+    # Portable mode: creating a `portable` marker next to the exe uses exe_dir directly
+    (fake_exe_dir / "portable").write_text("", encoding="utf-8")
+    assert cfg.resolve_data_root() == fake_exe_dir

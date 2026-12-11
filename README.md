@@ -157,6 +157,21 @@ To place it on your **Windows Taskbar**, right-click the **AutomJobSearcher** sh
 
 ---
 
+## 5. Build Standalone Windows App (`.exe`)
+
+Package AutomJobSearcher into a standalone Windows desktop app (with system tray icon, zero Python/terminal required):
+
+```powershell
+.venv\Scripts\python.exe -m pip install -e ".[build]"
+.venv\Scripts\python.exe scripts/build_exe.py
+```
+
+- Output executable: `dist\AutomJobSearcher\AutomJobSearcher.exe` (or pass `--onefile` for a single binary).
+- On first launch, `AutomJobSearcher.exe` opens the cabinet in your browser (`http://127.0.0.1:8000`) and adds a system tray icon (`Открыть кабинет`, `Открыть папку данных`, `Выход`).
+- User data (`data/`, `.env`, `logs/`) is saved in `%LOCALAPPDATA%\AutomJobSearcher` by default, or next to the `.exe` if a `portable` file or `data\` folder exists alongside it.
+
+---
+
 ## Running Tests
 
 ```powershell

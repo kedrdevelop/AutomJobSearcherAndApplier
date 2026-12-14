@@ -30,7 +30,6 @@ CORE_IMPORTS = [
     "httpx",
     "bs4",
     "truststore",
-    "jobspy",
     "google.genai",
     "app.main",
 ]
@@ -160,7 +159,13 @@ def _run_checks(skip_tests: bool) -> list[tuple[str, str]]:
     if imp_res.returncode != 0:
         results.append(("FAIL", f"Package import check failed: {imp_res.stdout.strip() or imp_res.stderr.strip()}"))
     else:
-        results.append(("OK", f"All {len(CORE_IMPORTS)} core modules import cleanly (including jobspy, google.genai, app.main)"))
+        results.append(("OK", f"All {len(CORE_IMPORTS)} core modules import cleanly (including google.genai, truststore, app.main)"))
+
+    opt_res = _capture_cmd([str(venv_py), "-c", "import jobspy"])
+    if opt_res.returncode == 0:
+        results.append(("OK", "Optional python-jobspy available"))
+    else:
+        results.append(("WARN", "Optional python-jobspy unavailable (OS policy or not installed); pure-Python connectors will be used"))
 
     if not ENV_FILE.is_file():
         results.append(("WARN", ".env file missing (copy .env.example to .env and set GOOGLE_API_KEY)"))

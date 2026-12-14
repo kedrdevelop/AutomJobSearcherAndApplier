@@ -306,6 +306,7 @@ async def run_discovery_pipeline(
                         locations,
                         max_age_days,
                         search_country=search_country,
+                        client=client,
                     )
                 )
                 tasks_p1.append(fetch_arbeitsagentur_candidates(queries, locations, max_age_days, client))
@@ -345,6 +346,7 @@ async def run_discovery_pipeline(
                             max_age_days,
                             results_per_query=10,
                             search_country=search_country,
+                            client=client,
                         )
                     )
                     p2_tasks.append(fetch_arbeitsagentur_candidates(broad_queries, locations, max_age_days, client))

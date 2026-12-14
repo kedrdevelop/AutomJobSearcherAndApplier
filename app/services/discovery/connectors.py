@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import urlparse
 import xml.etree.ElementTree as ET
 
+from bs4 import BeautifulSoup
 import httpx
 
 from app.services.discovery.filters import (
@@ -21,6 +22,7 @@ from app.services.text_cleaner import clean_ai_text, clean_ai_url
 
 BA_JOBSUCHE_URL = "https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v6/jobs"
 BA_API_KEY = "jobboerse-jobsuche"
+LINKEDIN_GUEST_URL = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
 
 
 def _safe_str(val: Any) -> str:
@@ -86,17 +88,112 @@ def _clean_location_for_query(raw_loc: str) -> str:
     return loc
 
 
+def parse_linkedin_guest_html(html: str) -> list[RawJobCandidate]:
+    """Parse LinkedIn public guest job-search HTML without native DLL dependencies."""
+    soup = BeautifulSoup(html or "", "html.parser")
+    cards = soup.select("div.base-card, li")
+    candidates: list[RawJobCandidate] = []
+    seen_urls: set[str] = set()
+
+    for card in cards:
+        title_el = card.select_one("h3.base-search-card__title")
+        link_el = card.select_one("a.base-card__full-link") or card.select_one("a[href]")
+        if not title_el or not link_el:
+            continue
+        title = clean_ai_text(title_el.get_text(" ", strip=True)).strip()
+        raw_url = clean_ai_url(str(link_el.get("href") or "").split("?")[0].strip())
+        if not title or not raw_url.startswith("http") or raw_url in seen_urls:
+            continue
+        seen_urls.add(raw_url)
+
+        sub_el = card.select_one("h4.base-search-card__subtitle")
+        loc_el = card.select_one("span.job-search-card__location")
+        time_el = card.select_one("time[datetime]") or card.select_one("time")
+
+        company = clean_ai_text(sub_el.get_text(" ", strip=True)).strip() if sub_el else ""
+        location = clean_ai_text(loc_el.get_text(" ", strip=True)).strip() if loc_el else ""
+        dt_raw = time_el.get("datetime") if time_el else None
+        pub_dt = parse_iso_or_http_date(dt_raw)
+
+        candidates.append(
+            RawJobCandidate(
+                title=title,
+                company=company,
+                location=location,
+                language="",
+                description="",
+                apply_url=raw_url,
+                source_url=raw_url,
+                is_direct_link=False,
+                source_board="linkedin",
+                published_at=pub_dt,
+                posted_at_label=pub_dt.strftime("%Y-%m-%d") if pub_dt else "",
+            )
+        )
+    return candidates
+
+
+async def fetch_linkedin_guest_candidates(
+    queries: list[str],
+    locations: list[str],
+    max_age_days: int,
+    client: httpx.AsyncClient,
+    search_country: str = "Germany",
+) -> list[RawJobCandidate]:
+    """Pure-Python fallback fetching LinkedIn public guest postings via `httpx` + `BeautifulSoup`."""
+    clean_queries = [q.strip() for q in queries if q.strip()][:3]
+    if not clean_queries:
+        return []
+    raw_locs = [_clean_location_for_query(loc) for loc in locations]
+    clean_locs = list(dict.fromkeys([loc for loc in raw_locs if loc]))[:2] or (
+        [search_country] if search_country else [""]
+    )
+    seconds = max(1, int(max_age_days)) * 86400
+
+    async def _query_one(keyword: str, loc: str) -> list[RawJobCandidate]:
+        params = {
+            "keywords": keyword,
+            "location": (search_country or "Remote") if loc.lower() == "remote" else loc,
+            "f_TPR": f"r{seconds}",
+            "start": 0,
+        }
+        try:
+            resp = await client.get(LINKEDIN_GUEST_URL, params=params)
+            if resp.status_code != 200:
+                return []
+            return parse_linkedin_guest_html(resp.text)
+        except Exception:  # noqa: BLE001
+            return []
+
+    tasks = [_query_one(q, loc) for q in clean_queries for loc in clean_locs][:4]
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    out: list[RawJobCandidate] = []
+    for res in results:
+        if isinstance(res, list):
+            out.extend(res)
+    return out
+
+
 async def fetch_jobspy_candidates(
     queries: list[str],
     locations: list[str],
     max_age_days: int,
     results_per_query: int = 15,
     search_country: str = "Germany",
+    client: httpx.AsyncClient | None = None,
 ) -> list[RawJobCandidate]:
-    """Scrape LinkedIn, Indeed, and Google Jobs concurrently via python-jobspy with strict hours_old."""
+    """Scrape LinkedIn/Indeed/Google via optional `python-jobspy`, falling back to pure-Python HTTP."""
     try:
         from jobspy import scrape_jobs
-    except ImportError:
+    except Exception:  # noqa: BLE001 — handles ImportError & Windows DLL Application Control blocks
+        if client is not None:
+            return await fetch_linkedin_guest_candidates(
+                queries=queries,
+                locations=locations,
+                max_age_days=max_age_days,
+                client=client,
+                search_country=search_country,
+            )
         return []
 
     hours_old = max(1, int(max_age_days)) * 24
